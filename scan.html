@@ -109,7 +109,11 @@
         if (!navigator.geolocation) return reject(new Error('المتصفح لا يدعم تحديد الموقع'));
         navigator.geolocation.getCurrentPosition(
           pos => resolve(pos.coords),
-          err => reject(new Error(err.code === 1 ? 'يرجى السماح بالوصول إلى الموقع (Location)' : 'تعذر تحديد موقعك الحالي')),
+          err => {
+            if (err.code === 1) return reject(new Error('يرجى السماح بالوصول إلى الموقع (Location)'));
+            if (err.code === 3) return reject(new Error('انتهت مهلة تحديد الموقع، جرّب في مكان إشارته أفضل'));
+            return reject(new Error('تعذر تحديد موقعك الحالي'));
+          },
           { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
         );
       });
