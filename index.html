@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office Desk — السيستم الموحد</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+
+  <div id="loginOverlay" style="position:fixed;inset:0;background:#14171f;display:flex;align-items:center;justify-content:center;z-index:2000;padding:16px;">
+    <div style="background:#1b202b;border:1px solid rgba(235,185,68,0.45);border-radius:16px;padding:30px;width:100%;max-width:400px;text-align:center;">
+      <h2 style="color:var(--gold-bright);margin-bottom:6px;"><i class="fas fa-crown"></i> Office Desk</h2>
+      <p style="color:var(--text-secondary);font-size:0.88rem;margin-bottom:20px;">تسجيل دخول الإدارة</p>
+      <form onsubmit="handleAdminLogin(event)">
+        <div class="form-group" style="text-align:right;">
+          <label>اسم المستخدم</label>
+          <input type="text" id="adminUserInput" required placeholder="Mohamed">
+        </div>
+        <div class="form-group" style="text-align:right;">
+          <label>كلمة المرور</label>
+          <input type="password" id="adminPassInput" required placeholder="••••••">
+        </div>
+        <button type="submit" class="btn-submit">دخول للسيستم</button>
+      </form>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <h2><i class="fas fa-crown"></i> <span data-i18n="brand">Office Desk</span></h2>
+    <ul>
+      <li><a class="active" data-tab="tab-dashboard" onclick="switchTab('tab-dashboard', this)"><i class="fas fa-chart-line"></i> <span data-i18n="navDash">الرئيسية والعمليات</span></a></li>
+      <li><a data-tab="tab-employees" onclick="switchTab('tab-employees', this)"><i class="fas fa-users"></i> <span data-i18n="navEmp">الموظفين والرواتب</span></a></li>
+      <li><a data-tab="tab-attendance" onclick="switchTab('tab-attendance', this)"><i class="fas fa-qrcode"></i> <span data-i18n="navAtt">الحضور والـ QR والتقفيل</span></a></li>
+      <li><a href="scan.html" target="_blank"><i class="fas fa-mobile-alt" style="color:var(--emerald)"></i> <span data-i18n="navScan">فتح شاشة السكان</span></a></li>
+      <li><a onclick="logoutAdmin()" style="color:#f87171;margin-top:20px;"><i class="fas fa-sign-out-alt"></i> <span data-i18n="navLogout">تسجيل الخروج</span></a></li>
+    </ul>
+  </nav>
+
+  <main class="main-content">
+
+    <!-- ================= 1. الرئيسية ================= -->
+    <section id="tab-dashboard" class="tab-section active">
+      <div class="top-bar">
+        <div>
+          <h2 style="font-size:1.4rem;font-weight:800;"><span data-i18n="pageTitle">لوحة التحكم المالية والعمليات</span> <span class="live-dot"></span></h2>
+          <small style="color:var(--text-secondary);" data-i18n="pageSub">متابعة العمليات والعمولات وقبض التاجر والنسخة الاحتياطية</small>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <!-- جرس التنبيهات -->
+          <button type="button" class="btn-secondary bell-btn" onclick="openAlertsModal()" title="تنبيهات التأخير وعدم التسجيل">
+            <i class="fas fa-bell" style="color:var(--gold-bright)"></i>
+            <span id="bellCount" class="bell-badge">0</span>
+          </button>
+          <!-- تحويل عربي / إنجليزي -->
+          <button type="button" id="langBtn" class="btn-secondary" onclick="toggleLang()"><i class="fas fa-language" style="color:var(--sky)"></i> EN</button>
+          <!-- النسخة الاحتياطية -->
+          <button type="button" class="btn-secondary" onclick="openBackupModal()"><i class="fas fa-database" style="color:var(--emerald)"></i> <span data-i18n="btnBackup">نسخة احتياطية</span></button>
+          <button type="button" class="btn-primary" onclick="openTxModal()"><i class="fas fa-plus-circle"></i> <span data-i18n="btnAddTx">إضافة سحبة / أبليكشن</span></button>
+          <button type="button" class="btn-secondary" onclick="openAmanModal()"><i class="fas fa-shield-alt" style="color:var(--sky)"></i> <span data-i18n="btnAman">تمويل أمان</span></button>
+          <button type="button" class="btn-secondary" onclick="openCalcModal()"><i class="fas fa-calculator" style="color:var(--violet)"></i> <span data-i18n="btnCalc">حاسبة الأقساط</span></button>
+          <button type="button" class="btn-secondary" onclick="openCustomerModal()"><i class="fas fa-user-plus" style="color:var(--gold)"></i> <span data-i18n="btnAddCust">إضافة عميل</span></button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card card-yellow"><i class="fas fa-wallet icon"></i><div><h3>مبلغ اليوم</h3><p id="todayAmount">0 ج.م</p></div></div>
+        <div class="stat-card card-red"><i class="fas fa-coins icon"></i><div><h3>مبلغ الشهر</h3><p id="monthAmount">0 ج.م</p></div></div>
+        <div class="stat-card card-blue"><i class="fas fa-receipt icon"></i><div><h3>عمليات اليوم</h3><p id="todayCount">0</p></div></div>
+        <div class="stat-card card-white"><i class="fas fa-chart-pie icon"></i><div><h3>عمليات الشهر</h3><p id="monthCount">0</p></div></div>
+      </div>
+
+      <div class="dashboard-body">
+        <div>
+          <div class="panel-card">
+            <div class="flex-between" style="margin-bottom:14px;">
+              <h3><i class="fas fa-history" style="color:var(--gold)"></i> سجل المعاملات ومواعيد قبض التاجر (+14 يوم)</h3>
+              <button class="btn-secondary" onclick="exportManagerExcel()"><i class="fas fa-file-excel" style="color:var(--emerald)"></i> شيت إكسيل للمدير</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>السيلز</th><th>النوع</th><th>الجهة</th><th>المبلغ</th><th>النسبة</th>
+                    <th>العمولة</th><th>قبض التاجر</th><th>الحالة</th><th>التاريخ</th><th>إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody id="transactionsTable"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="flex-between" style="margin-bottom:14px;">
+              <h3><i class="fas fa-address-book" style="color:var(--gold)"></i> قاعدة بيانات العملاء</h3>
+              <button class="btn-secondary" onclick="exportCustomersExcel()"><i class="fas fa-file-excel"></i> تصدير العملاء</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>اسم العميل</th><th>الهاتف</th><th>السيلز</th><th>المتابعة</th><th>الحالة</th><th>ملاحظات</th><th>حذف</th></tr>
+                </thead>
+                <tbody id="customersTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <aside class="panel-card sales-sidebar">
+          <h3 style="color:var(--gold-bright);"><i class="fas fa-user-tie"></i> فريق العمل (العمولة والقبض)</h3>
+          <ul id="salesList"></ul>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= 2. الموظفين والرواتب ================= -->
+    <section id="tab-employees" class="tab-section">
+      <div class="top-bar">
+        <div>
+          <h2 style="font-size:1.4rem;font-weight:800;">الموظفين والرواتب والسلف والخصومات</h2>
+          <small style="color:var(--text-secondary);">إدارة الرواتب والعمولات وخصومات التأخير والإجازات</small>
+        </div>
+        <button class="btn-primary" onclick="openEmpModal()"><i class="fas fa-user-plus"></i> إضافة موظف جديد</button>
+      </div>
+      <div class="panel-card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الموظف</th><th>باسورد السكان</th><th>الراتب</th><th>الإجازات</th><th>السلف</th>
+                <th>الخصومات</th><th>خصم التأخير</th><th>العمولات</th><th>صافي القبض</th><th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="employeesTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. الحضور والـ QR وتقفيل الشهر ================= -->
+    <section id="tab-attendance" class="tab-section">
+      <div class="top-bar">
+        <div>
+          <h2 style="font-size:1.4rem;font-weight:800;">الحضور المباشر، اللوكيشن، الكيو آر، وتقفيل الشهر</h2>
+          <small style="color:var(--text-secondary);">متابعة السكان الفوري وتصدير شيت إكسيل شامل للمدير</small>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-secondary" onclick="exportManagerExcel()"><i class="fas fa-file-excel" style="color:var(--emerald)"></i> إرسال شيت إكسيل للمدير</button>
+          <button class="btn-primary" onclick="openManualAttModal()"><i class="fas fa-clock"></i> تسجيل حضور يدوي</button>
+        </div>
+      </div>
+
+      <div class="cards-row">
+        <div class="panel-card" style="margin-bottom:0;">
+          <h3 style="margin-bottom:12px;"><i class="fas fa-map-marked-alt" style="color:var(--gold)"></i> إعدادات الشيفت وتقييد اللوكيشن</h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="form-group"><label>بداية الشيفت</label><input type="time" id="shiftStartInput" value="12:00"></div>
+            <div class="form-group"><label>السماح (دقيقة)</label><input type="number" id="shiftGraceInput" min="0" value="30"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="form-group">
+              <label>نوع خصم التأخير</label>
+              <select id="shiftDeductionMode">
+                <option value="fixed">مبلغ ثابت</option>
+                <option value="minute">لكل دقيقة</option>
+              </select>
+            </div>
+            <div class="form-group"><label>قيمة الخصم (ج.م)</label><input type="number" id="shiftDeductionAmount" min="0" value="50"></div>
+          </div>
+          <hr style="border:none;border-top:1px solid var(--border-subtle);margin:10px 0 12px;">
+          <div class="form-group">
+            <label><input type="checkbox" id="geoEnabledInput" style="width:auto;margin-left:6px;"> تفعيل شرط اللوكيشن أثناء السكان</label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+            <div class="form-group"><label>خط العرض (Lat)</label><input type="number" step="any" id="officeLatInput" placeholder="30.0626"></div>
+            <div class="form-group"><label>خط الطول (Lng)</label><input type="number" step="any" id="officeLngInput" placeholder="31.3372"></div>
+            <div class="form-group"><label>النطاق (متر)</label><input type="number" id="geoRadiusInput" value="150"></div>
+          </div>
+          <button type="button" class="btn-secondary" style="margin-bottom:10px;width:100%;justify-content:center;" onclick="fillCurrentOfficeLocation()"><i class="fas fa-crosshairs"></i> التقاط موقعي الحالي كإحداثيات المكتب</button>
+          <button type="button" class="btn-submit" onclick="saveShiftSettings()">حفظ الشيفت واللوكيشن</button>
+        </div>
+
+        <div class="panel-card" style="margin-bottom:0;">
+          <h3 style="margin-bottom:12px;"><i class="fas fa-qrcode" style="color:var(--gold)"></i> كيو آر تسجيل الحضور والانصراف</h3>
+          <div class="form-group">
+            <label>رابط شاشة السكان (scan.html)</label>
+            <input type="text" id="scanUrlInput" placeholder="https://username.github.io/repo/scan.html">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <button type="button" class="btn-secondary" onclick="renderScanQR()">تحديث الكيو آر</button>
+            <button type="button" class="btn-secondary" onclick="copyScanUrl()">نسخ الرابط</button>
+            <button type="button" class="btn-secondary" onclick="printScanQR()"><i class="fas fa-print"></i> طباعة</button>
+          </div>
+          <div id="qrBox" style="background:#fff;padding:12px;border-radius:10px;display:inline-block;"></div>
+          <p id="qrUrlText" style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;direction:ltr;word-break:break-all;"></p>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="flex-between" style="margin-bottom:14px;">
+          <h3><i class="fas fa-user-check" style="color:var(--gold)"></i> سجل الحضور والانصراف المباشر <span class="live-dot"></span></h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="month" id="attFilterMonth" onchange="renderAttendanceTable()" style="padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);">
+            <select id="attFilterEmp" onchange="renderAttendanceTable()" style="padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);">
+              <option value="">كل الموظفين</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>التاريخ</th><th>الموظف</th><th>الحضور</th><th>الانصراف</th>
+                <th>التأخير (د)</th><th>خصم التأخير</th><th>الحالة</th><th>حذف</th>
+              </tr>
+            </thead>
+            <tbody id="attendanceTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h3 style="margin-bottom:14px;"><i class="fas fa-file-invoice-dollar" style="color:var(--gold)"></i> تقفيل الشهر</h3>
+        <form onsubmit="closeEmployeeMonth(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;">
+          <div class="form-group" style="margin:0;"><label>الموظف</label><select id="closingEmpSelect"></select></div>
+          <div class="form-group" style="margin:0;"><label>الشهر</label><input type="month" id="closingMonthInput"></div>
+          <div class="form-group" style="margin:0;"><label>ملاحظات</label><input type="text" id="closingNotesInput" placeholder="ملاحظة..."></div>
+          <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn-submit">تقفيل شهر الموظف</button></div>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>الشهر</th><th>الموظف</th><th>العمليات</th><th>الأساسي</th><th>العمولات</th><th>الخصومات والسلف</th><th>صافي المستحق</th><th>ملاحظات</th><th>حذف</th></tr>
+            </thead>
+            <tbody id="closingsTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- مودال الجرس للتنبيهات -->
+  <div id="alertsModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('alertsModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:12px;"><i class="fas fa-bell"></i> تنبيهات الحضور والتأخير اليوم</h3>
+      <div id="alertsContent" style="font-size:0.9rem;"></div>
+    </div>
+  </div>
+
+  <!-- مودال النسخة الاحتياطية التلقائية -->
+  <div id="backupModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('backupModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:10px;"><i class="fas fa-database"></i> النسخة الاحتياطية التلقائية</h3>
+      <p style="color:var(--text-secondary);font-size:0.85rem;margin-bottom:14px;">السيستم يحفظ نسخة احتياطية تلقائياً كل 5 دقائق في المتصفح لمنع فقدان البيانات.</p>
+      <div class="highlight-box">
+        <span>آخر نسخة تلقائية:</span>
+        <span id="lastBackupTime" style="font-size:0.95rem;">-</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button type="button" class="btn-submit" onclick="runAutoBackupNow()">حفظ نسخة احتياطية الآن</button>
+        <button type="button" class="btn-secondary" style="justify-content:center;" onclick="downloadBackupJson()"><i class="fas fa-download"></i> تحميل ملف نسخة احتياطية (JSON)</button>
+        <label class="btn-secondary" style="justify-content:center;cursor:pointer;">
+          <i class="fas fa-upload"></i> استعادة نسخة من ملف JSON
+          <input type="file" accept=".json" style="display:none;" onchange="restoreBackupJson(event)">
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- باقي المودالات -->
+  <div id="txModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('txModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">إضافة / تعديل سحبة أو تمويل</h3>
+      <form id="txForm">
+        <input type="hidden" id="txEditId">
+        <div class="form-group"><label>السيلز المسؤول</label><select id="txSalesSelect" required></select></div>
+        <div class="form-group"><label>نوع الحركة</label><select id="txTypeSelect" required><option value="سحبة / أبليكشن">سحبة / أبليكشن</option><option value="تمويل">تمويل</option></select></div>
+        <div class="form-group"><label>التطبيق / الجهة</label><select id="txProviderSelect" onchange="toggleCustomProvider()"></select></div>
+        <div class="form-group" id="customProviderBox" style="display:none;"><label>اسم جديد</label><input type="text" id="customProviderInput"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="form-group"><label>المبلغ (ج.م)</label><input type="number" step="any" id="txAmountInput" oninput="updateTxComm()" required></div>
+          <div class="form-group"><label>نسبة العمولة (%)</label><input type="number" step="0.01" id="txRateInput" oninput="updateTxComm()" required></div>
+        </div>
+        <div class="form-group"><label>الحالة</label><select id="txStatusSelect"><option value="تم الصرف">تم الصرف</option><option value="قيد المراجعة">قيد المراجعة</option><option value="مرفوض">مرفوض</option></select></div>
+        <div class="highlight-box"><span>العمولة:</span><span id="txCommPreview">0.00 ج.م</span></div>
+        <button type="submit" class="btn-submit">حفظ العملية</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="amanModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('amanModal')">&times;</button>
+      <h3 style="color:var(--sky);margin-bottom:14px;">تمويل أمان</h3>
+      <form id="amanForm">
+        <div class="form-group"><label>السيلز المسؤول</label><select id="amanSalesSelect" required></select></div>
+        <div class="form-group"><label>المبلغ (ج.م)</label><input type="number" step="any" id="amanAmountInput" oninput="updateAmanComm()" required></div>
+        <div class="form-group"><label>نسبة العمولة (%)</label><input type="number" step="0.01" id="amanRateInput" oninput="updateAmanComm()" required></div>
+        <div class="highlight-box"><span>العمولة:</span><span id="amanCommPreview">0.00 ج.م</span></div>
+        <button type="submit" class="btn-submit">حفظ تمويل أمان</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="calcModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('calcModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">حاسبة الأقساط</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+        <div class="form-group"><label>مبلغ مرجعي</label><input type="number" id="refAmt" value="10000" oninput="calcInstallment()"></div>
+        <div class="form-group"><label>شهور مرجعية</label><input type="number" id="refMos" value="24" oninput="calcInstallment()"></div>
+        <div class="form-group"><label>قسط مرجعي</label><input type="number" id="refInst" value="500" oninput="calcInstallment()"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
+        <div class="form-group"><label>المبلغ المطلوب</label><input type="number" id="tgtAmt" value="25000" oninput="calcInstallment()"></div>
+        <div class="form-group"><label>الشهور</label><input type="number" id="tgtMos" value="36" oninput="calcInstallment()"></div>
+      </div>
+      <div class="highlight-box"><span>القسط الشهري:</span><span id="calcMonthlyOut">0.00 ج.م</span></div>
+    </div>
+  </div>
+
+  <div id="customerModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('customerModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">إضافة عميل</h3>
+      <form id="customerForm">
+        <div class="form-group"><label>اسم العميل</label><input type="text" id="custName" required></div>
+        <div class="form-group"><label>رقم الهاتف</label><input type="tel" id="custPhone" required></div>
+        <div class="form-group"><label>السيلز المتابع</label><select id="custSalesSelect"></select></div>
+        <div class="form-group"><label>المتابعة القادمة</label><input type="date" id="custFollowUp"></div>
+        <div class="form-group"><label>الحالة</label><select id="custStatus"><option value="مهتم جداً">مهتم جداً</option><option value="جاري المتابعة">جاري المتابعة</option><option value="تم التنفيذ">تم التنفيذ</option><option value="مؤجل">مؤجل</option></select></div>
+        <div class="form-group"><label>ملاحظات</label><input type="text" id="custNotes"></div>
+        <button type="submit" class="btn-submit">حفظ العميل</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="empModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('empModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">إضافة موظف جديد</h3>
+      <form id="empForm">
+        <div class="form-group"><label>اسم الموظف</label><input type="text" id="empNameInput" required></div>
+        <div class="form-group"><label>باسورد السكان</label><input type="text" id="empPassInput" value="1234" required></div>
+        <div class="form-group"><label>الراتب الأساسي (ج.م)</label><input type="number" id="empSalaryInput" value="5000" required></div>
+        <div class="form-group"><label>رصيد الإجازات (يوم)</label><input type="number" id="empLeaveInput" value="21" required></div>
+        <button type="submit" class="btn-submit">حفظ الموظف</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="passModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('passModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">تعديل باسورد السكان</h3>
+      <form id="passForm">
+        <input type="hidden" id="passEmpId">
+        <div class="form-group"><label>الموظف</label><input type="text" id="passEmpName" readonly></div>
+        <div class="form-group"><label>الباسورد الجديد</label><input type="text" id="passNewValue" required></div>
+        <button type="submit" class="btn-submit">حفظ الباسورد</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="empAdjModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('empAdjModal')">&times;</button>
+      <h3 id="empAdjTitle" style="color:var(--gold-bright);margin-bottom:14px;">تسوية مالية</h3>
+      <form id="empAdjForm">
+        <input type="hidden" id="adjEmpId">
+        <input type="hidden" id="adjType">
+        <div class="form-group"><label id="adjAmountLabel">المبلغ</label><input type="number" step="any" id="adjAmountInput" required></div>
+        <div class="form-group"><label>ملاحظات</label><input type="text" id="adjNoteInput"></div>
+        <button type="submit" class="btn-submit">حفظ</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="manualAttModal" class="modal">
+    <div class="modal-content">
+      <button type="button" class="close-btn" onclick="closeModal('manualAttModal')">&times;</button>
+      <h3 style="color:var(--gold-bright);margin-bottom:14px;">تسجيل حضور / انصراف يدوي</h3>
+      <form id="manualAttForm">
+        <div class="form-group"><label>الموظف</label><select id="manualAttEmp" required></select></div>
+        <div class="form-group"><label>التاريخ</label><input type="date" id="manualAttDate" required></div>
+        <div class="form-group"><label>وقت الحضور</label><input type="time" id="manualAttIn"></div>
+        <div class="form-group"><label>وقت الانصراف</label><input type="time" id="manualAttOut"></div>
+        <button type="submit" class="btn-submit">حفظ السجل</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل الحضور والانصراف — Office Desk</title>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #14171f; --card: #1b202b; --input: #11151d; --border: #2e3648;
+      --gold: #ebb944; --gold-bright: #f7cf68; --text: #f3f5f8; --muted: #a2adbf;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    body {
+      min-height: 100vh; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 0%, rgba(235, 185, 68, 0.14), transparent 50%), var(--bg);
+      color: var(--text);
+    }
+    .kiosk-card {
+      width: 100%; max-width: 420px; background: var(--card);
+      border: 1px solid rgba(235, 185, 68, 0.4); border-top: 4px solid var(--gold);
+      border-radius: 16px; padding: 26px 22px; box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
+    }
+    .kiosk-title { text-align: center; font-size: 1.35rem; font-weight: 800; color: var(--gold-bright); margin-bottom: 6px; }
+    .kiosk-sub { text-align: center; font-size: 0.85rem; color: var(--muted); margin-bottom: 18px; }
+    .loc-status {
+      background: var(--input); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 0.82rem; color: var(--muted); margin-bottom: 16px; text-align: center;
+    }
+    .field-group { margin-bottom: 15px; }
+    label { display: block; font-size: 0.88rem; font-weight: 700; color: #e2e8f0; margin-bottom: 7px; }
+    select, input[type="password"] {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--input); color: var(--text); font-size: 1rem; outline: none;
+    }
+    input[type="password"] { text-align: center; font-size: 1.15rem; font-weight: 700; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    button {
+      padding: 14px 12px; border: none; border-radius: 10px; font-size: 0.98rem;
+      font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-checkin { background: linear-gradient(135deg, #22c55e, #16a34a); color: #051109; }
+    .btn-checkout { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #04131d; }
+    .receipt-box {
+      margin-top: 18px; padding: 15px; border-radius: 12px; background: var(--input);
+      border: 1px solid var(--border); text-align: center; display: none;
+    }
+    .receipt-box h3 { font-size: 1.04rem; margin-bottom: 6px; }
+    .receipt-box p { font-size: 0.88rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="kiosk-card">
+    <h1 class="kiosk-title"><i class="fas fa-crown"></i> تسجيل الحضور والانصراف</h1>
+    <p class="kiosk-sub">يجب التواجد داخل نطاق المكتب لتأكيد السكان</p>
+    <div id="locBox" class="loc-status"><i class="fas fa-map-marker-alt"></i> جاري فحص إعدادات الموقع...</div>
+
+    <div class="field-group">
+      <label for="empSelect">اسم الموظف</label>
+      <select id="empSelect"><option value="" disabled selected>جاري تحميل الأسماء...</option></select>
+    </div>
+
+    <div class="field-group">
+      <label for="empPass">الباسورد</label>
+      <input type="password" id="empPass" placeholder="••••" autocomplete="off">
+    </div>
+
+    <div class="btn-row">
+      <button type="button" id="btnCheckIn" class="btn-checkin" onclick="submitScan('in')"><i class="fas fa-sign-in-alt"></i> تسجيل حضور</button>
+      <button type="button" id="btnCheckOut" class="btn-checkout" onclick="submitScan('out')"><i class="fas fa-sign-out-alt"></i> تسجيل انصراف</button>
+    </div>
+
+    <div id="scanReceipt" class="receipt-box"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script>
+    let employeesCache = [];
+    let geoConfig = { enabled: false, lat: null, lng: null, radiusMeters: 150 };
+    let isSubmitting = false;
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+    }
+
+    function showReceipt(title, details, color) {
+      const box = document.getElementById('scanReceipt');
+      box.style.display = 'block';
+      box.style.borderColor = color;
+      box.innerHTML = `<h3 style="color:${color}">${esc(title)}</h3><p>${esc(details)}</p>`;
+    }
+
+    function distanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getCurrentPositionAsync() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('المتصفح لا يدعم تحديد الموقع'));
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve(pos.coords),
+          err => reject(new Error(err.code === 1 ? 'يرجى السماح بالوصول إلى الموقع (Location)' : 'تعذر تحديد موقعك الحالي')),
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        );
+      });
+    }
+
+    db.collection('settings').doc('shift').onSnapshot(doc => {
+      if (doc.exists) {
+        const d = doc.data();
+        geoConfig = {
+          enabled: Boolean(d.geoEnabled),
+          lat: d.officeLat !== undefined && d.officeLat !== '' ? Number(d.officeLat) : null,
+          lng: d.officeLng !== undefined && d.officeLng !== '' ? Number(d.officeLng) : null,
+          radiusMeters: Number(d.geoRadius || 150)
+        };
+      }
+      const locBox = document.getElementById('locBox');
+      if (geoConfig.enabled && geoConfig.lat !== null && geoConfig.lng !== null) {
+        locBox.innerHTML = `<i class="fas fa-shield-alt" style="color:#22c55e"></i> تقييد الموقع مفعّل (نطاق ${geoConfig.radiusMeters} متر من المكتب)`;
+      } else {
+        locBox.innerHTML = `<i class="fas fa-info-circle" style="color:#ebb944"></i> السكان مفتوح (يمكن تفعيل تقييد اللوكيشن من إعدادات الشيفت)`;
+      }
+    });
+
+    db.collection('employees').onSnapshot(snap => {
+      employeesCache = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(e => String(e.name || '').trim() !== '')
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+      const sel = document.getElementById('empSelect');
+      const prev = sel.value;
+      if (!employeesCache.length) {
+        sel.innerHTML = '<option value="" disabled selected>لا يوجد موظفون مسجلون</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="" disabled selected>-- اختر اسمك --</option>' +
+        employeesCache.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+      if (prev && employeesCache.some(e => e.id === prev)) sel.value = prev;
+    });
+
+    async function submitScan(mode) {
+      if (isSubmitting) return;
+      const empId = document.getElementById('empSelect').value;
+      const enteredPass = document.getElementById('empPass').value.trim();
+
+      if (!empId) return showReceipt('تنبيه', 'يرجى اختيار اسمك أولاً.', '#f87171');
+      if (!enteredPass) return showReceipt('تنبيه', 'يرجى إدخال الباسورد.', '#f87171');
+
+      const emp = employeesCache.find(e => e.id === empId);
+      const expectedPass = String(emp?.password || emp?.pin || '1234').trim();
+      if (!emp || enteredPass !== expectedPass) {
+        return showReceipt('خطأ في الباسورد', 'الباسورد غير صحيح.', '#f87171');
+      }
+
+      isSubmitting = true;
+      document.getElementById('btnCheckIn').disabled = true;
+      document.getElementById('btnCheckOut').disabled = true;
+
+      try {
+        let coordsInfo = null;
+        if (geoConfig.enabled) {
+          if (geoConfig.lat === null || geoConfig.lng === null) {
+            throw new Error('لم يتم ضبط إحداثيات المكتب في إعدادات الشيفت');
+          }
+          const coords = await getCurrentPositionAsync();
+          const dist = Math.round(distanceMeters(coords.latitude, coords.longitude, geoConfig.lat, geoConfig.lng));
+          if (dist > geoConfig.radiusMeters) {
+            throw new Error(`أنت خارج نطاق المكتب (المسافة الحالية: ${dist} متر، المسموح: ${geoConfig.radiusMeters} متر)`);
+          }
+          coordsInfo = { lat: coords.latitude, lng: coords.longitude, distanceMeters: dist };
+        }
+
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const time24 = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const timeDisplay = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+
+        const settingsSnap = await db.collection('settings').doc('shift').get();
+        const cfg = settingsSnap.exists ? settingsSnap.data() : { start: '12:00', grace: 30, mode: 'fixed', amount: 50 };
+        const [sh, sm] = String(cfg.start || '12:00').split(':').map(Number);
+        const overMins = Math.max(0, (now.getHours() * 60 + now.getMinutes()) - ((sh || 12) * 60 + (sm || 0)));
+        const grace = Number(cfg.grace ?? 30);
+
+        let lateMinutes = 0;
+        let lateDeduction = 0;
+        if (mode === 'in' && overMins > grace) {
+          lateMinutes = overMins;
+          lateDeduction = cfg.mode === 'minute' ? (Number(cfg.amount || 0) * overMins) : Number(cfg.amount || 0);
+        }
+
+        const docId = `${dateStr}_${emp.id}`;
+        const docRef = db.collection('attendance').doc(docId);
+        const existing = await docRef.get();
+
+        await docRef.set({
+          empId: emp.id,
+          empName: emp.name,
+          date: dateStr,
+          checkIn: mode === 'in' ? time24 : (existing.exists ? (existing.data().checkIn || '-') : '-'),
+          checkInDisplay: mode === 'in' ? timeDisplay : (existing.exists ? (existing.data().checkInDisplay || '-') : '-'),
+          checkOut: mode === 'out' ? time24 : (existing.exists ? (existing.data().checkOut || '-') : '-'),
+          checkOutDisplay: mode === 'out' ? timeDisplay : (existing.exists ? (existing.data().checkOutDisplay || '-') : '-'),
+          lateMinutes: mode === 'in' ? lateMinutes : (existing.exists ? (existing.data().lateMinutes || 0) : 0),
+          lateDeduction: mode === 'in' ? lateDeduction : (existing.exists ? (existing.data().lateDeduction || 0) : 0),
+          isLate: mode === 'in' ? (lateMinutes > 0) : Boolean(existing.exists && existing.data().isLate),
+          location: coordsInfo,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        document.getElementById('empPass').value = '';
+        showReceipt(
+          mode === 'in' ? `✅ تم عمل سكان الحضور (${emp.name})` : `✅ تم عمل سكان الانصراف (${emp.name})`,
+          `الوقت: ${timeDisplay}${coordsInfo ? ` — داخل النطاق (${coordsInfo.distanceMeters}م)` : ''}`,
+          mode === 'in' ? '#22c55e' : '#38bdf8'
+        );
+      } catch (err) {
+        showReceipt('تعذر إتمام السكان', err.message, '#f87171');
+      } finally {
+        isSubmitting = false;
+        document.getElementById('btnCheckIn').disabled = false;
+        document.getElementById('btnCheckOut').disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
