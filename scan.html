@@ -53,7 +53,7 @@
 <body>
   <div class="kiosk-card">
     <h1 class="kiosk-title"><i class="fas fa-crown"></i> تسجيل الحضور والانصراف</h1>
-    <p class="kiosk-sub">يجب التواجد داخل نطاق المكتب لتأكيد السكان</p>
+    <p class="kiosk-sub">يجب التواجد داخل نطاق المكتب ومن هاتفك المسجل</p>
     <div id="locBox" class="loc-status"><i class="fas fa-map-marker-alt"></i> جاري فحص إعدادات الموقع...</div>
 
     <div class="field-group">
@@ -88,6 +88,63 @@
       }[ch]));
     }
 
+    function getOrCreateDeviceId() {
+      let id = localStorage.getItem('office_emp_device_id');
+      if (!id) {
+        id = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
+        localStorage.setItem('office_emp_device_id', id);
+      }
+      return id;
+    }
+
+    function getDeviceLabel() {
+      const ua = navigator.userAgent || '';
+      if (/android/i.test(ua)) return 'Android';
+      if (/iphone|ipad|ipod/i.test(ua)) return 'iPhone/iOS';
+      if (/windows/i.test(ua)) return 'Windows';
+      if (/mac/i.test(ua)) return 'Mac';
+      return 'جهاز آخر';
+    }
+
+    function timeToMinutes(t) {
+      if (!t || !/^\d{2}:\d{2}$/.test(String(t))) return null;
+      const [h, m] = String(t).split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function evaluateScanAnomalies(rec, mode, currentDeviceId, boundDeviceId, nowMinutes) {
+      const reasons = [];
+      const checkInMins = timeToMinutes(rec.checkIn);
+      const checkOutMins = timeToMinutes(rec.checkOut);
+      const lastScanMins = timeToMinutes(rec.lastScanTime24);
+
+      if (mode === 'out' && (!rec.checkIn || rec.checkIn === '-')) {
+        reasons.push('انصراف بدون حضور');
+      }
+      if (checkInMins !== null && checkOutMins !== null) {
+        if (checkOutMins < checkInMins) {
+          reasons.push('الانصراف قبل الحضور');
+        } else {
+          const diff = checkOutMins - checkInMins;
+          if (diff < 5) reasons.push('الفرق أقل من 5 دقائق');
+          if (diff > 14 * 60) reasons.push('الفرق أكثر من 14 ساعة');
+        }
+      }
+      if (Number(rec.scanCount || 0) > 2) {
+        reasons.push('تكرار سكان');
+      } else if (lastScanMins !== null && Math.abs(nowMinutes - lastScanMins) < 5) {
+        reasons.push('سكان متكرر خلال أقل من 5 دقائق');
+      }
+      const devicesSet = new Set([...(Array.isArray(rec.devicesUsed) ? rec.devicesUsed : []), currentDeviceId].filter(Boolean));
+      if (devicesSet.size > 1 || (boundDeviceId && currentDeviceId !== boundDeviceId)) {
+        reasons.push('تسجيل من أكثر من جهاز');
+      }
+      if (rec.manualEdit) {
+        reasons.push('وقت معدل يدويًا');
+      }
+      return [...new Set(reasons)];
+    }
+
     function showReceipt(title, details, color) {
       const box = document.getElementById('scanReceipt');
       box.style.display = 'block';
@@ -109,11 +166,7 @@
         if (!navigator.geolocation) return reject(new Error('المتصفح لا يدعم تحديد الموقع'));
         navigator.geolocation.getCurrentPosition(
           pos => resolve(pos.coords),
-          err => {
-            if (err.code === 1) return reject(new Error('يرجى السماح بالوصول إلى الموقع (Location)'));
-            if (err.code === 3) return reject(new Error('انتهت مهلة تحديد الموقع، جرّب في مكان إشارته أفضل'));
-            return reject(new Error('تعذر تحديد موقعك الحالي'));
-          },
+          err => reject(new Error(err.code === 1 ? 'يرجى السماح بالوصول إلى الموقع (Location)' : 'تعذر تحديد موقعك الحالي')),
           { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
         );
       });
@@ -133,7 +186,7 @@
       if (geoConfig.enabled && geoConfig.lat !== null && geoConfig.lng !== null) {
         locBox.innerHTML = `<i class="fas fa-shield-alt" style="color:#22c55e"></i> تقييد الموقع مفعّل (نطاق ${geoConfig.radiusMeters} متر من المكتب)`;
       } else {
-        locBox.innerHTML = `<i class="fas fa-info-circle" style="color:#ebb944"></i> السكان مفتوح (يمكن تفعيل تقييد اللوكيشن من إعدادات الشيفت)`;
+        locBox.innerHTML = `<i class="fas fa-info-circle" style="color:#ebb944"></i> ربط الجهاز مفعّل تلقائياً عند أول تسجيل`;
       }
     });
 
@@ -172,6 +225,29 @@
       document.getElementById('btnCheckOut').disabled = true;
 
       try {
+        const currentDeviceId = getOrCreateDeviceId();
+        const deviceLabel = getDeviceLabel();
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const time24 = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const timeDisplay = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+        if (emp.boundDeviceId && emp.boundDeviceId !== currentDeviceId) {
+          await db.collection('device_alerts').add({
+            empId: emp.id,
+            empName: emp.name,
+            mode,
+            date: dateStr,
+            time: timeDisplay,
+            boundDeviceId: emp.boundDeviceId,
+            attemptedDeviceId: currentDeviceId,
+            deviceLabel,
+            createdAtMs: Date.now()
+          });
+          throw new Error('هذا الحساب مرتبط بهاتف آخر. تم منع التسجيل وإرسال تنبيه للإدارة.');
+        }
+
         let coordsInfo = null;
         if (geoConfig.enabled) {
           if (geoConfig.lat === null || geoConfig.lng === null) {
@@ -185,15 +261,17 @@
           coordsInfo = { lat: coords.latitude, lng: coords.longitude, distanceMeters: dist };
         }
 
-        const now = new Date();
-        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const time24 = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        const timeDisplay = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        if (!emp.boundDeviceId) {
+          await db.collection('employees').doc(emp.id).update({
+            boundDeviceId: currentDeviceId,
+            boundDeviceLabel: deviceLabel
+          });
+        }
 
         const settingsSnap = await db.collection('settings').doc('shift').get();
         const cfg = settingsSnap.exists ? settingsSnap.data() : { start: '12:00', grace: 30, mode: 'fixed', amount: 50 };
         const [sh, sm] = String(cfg.start || '12:00').split(':').map(Number);
-        const overMins = Math.max(0, (now.getHours() * 60 + now.getMinutes()) - ((sh || 12) * 60 + (sm || 0)));
+        const overMins = Math.max(0, nowMinutes - ((sh || 12) * 60 + (sm || 0)));
         const grace = Number(cfg.grace ?? 30);
 
         let lateMinutes = 0;
@@ -205,19 +283,43 @@
 
         const docId = `${dateStr}_${emp.id}`;
         const docRef = db.collection('attendance').doc(docId);
-        const existing = await docRef.get();
+        const existingSnap = await docRef.get();
+        const prevData = existingSnap.exists ? existingSnap.data() : {};
+
+        const nextCheckIn = mode === 'in' ? time24 : (prevData.checkIn || '-');
+        const nextCheckInDisplay = mode === 'in' ? timeDisplay : (prevData.checkInDisplay || '-');
+        const nextCheckOut = mode === 'out' ? time24 : (prevData.checkOut || '-');
+        const nextCheckOutDisplay = mode === 'out' ? timeDisplay : (prevData.checkOutDisplay || '-');
+        const nextScanCount = Number(prevData.scanCount || 0) + 1;
+        const nextDevices = Array.from(new Set([...(Array.isArray(prevData.devicesUsed) ? prevData.devicesUsed : []), currentDeviceId]));
+
+        const draftRecord = {
+          ...prevData,
+          checkIn: nextCheckIn,
+          checkOut: nextCheckOut,
+          scanCount: nextScanCount,
+          devicesUsed: nextDevices,
+          lastScanTime24: prevData.lastScanTime24 || null
+        };
+
+        const anomalies = evaluateScanAnomalies(draftRecord, mode, currentDeviceId, emp.boundDeviceId || currentDeviceId, nowMinutes);
 
         await docRef.set({
           empId: emp.id,
           empName: emp.name,
           date: dateStr,
-          checkIn: mode === 'in' ? time24 : (existing.exists ? (existing.data().checkIn || '-') : '-'),
-          checkInDisplay: mode === 'in' ? timeDisplay : (existing.exists ? (existing.data().checkInDisplay || '-') : '-'),
-          checkOut: mode === 'out' ? time24 : (existing.exists ? (existing.data().checkOut || '-') : '-'),
-          checkOutDisplay: mode === 'out' ? timeDisplay : (existing.exists ? (existing.data().checkOutDisplay || '-') : '-'),
-          lateMinutes: mode === 'in' ? lateMinutes : (existing.exists ? (existing.data().lateMinutes || 0) : 0),
-          lateDeduction: mode === 'in' ? lateDeduction : (existing.exists ? (existing.data().lateDeduction || 0) : 0),
-          isLate: mode === 'in' ? (lateMinutes > 0) : Boolean(existing.exists && existing.data().isLate),
+          checkIn: nextCheckIn,
+          checkInDisplay: nextCheckInDisplay,
+          checkOut: nextCheckOut,
+          checkOutDisplay: nextCheckOutDisplay,
+          lateMinutes: mode === 'in' ? lateMinutes : Number(prevData.lateMinutes || 0),
+          lateDeduction: mode === 'in' ? lateDeduction : Number(prevData.lateDeduction || 0),
+          isLate: mode === 'in' ? (lateMinutes > 0) : Boolean(prevData.isLate),
+          scanCount: nextScanCount,
+          lastScanTime24: time24,
+          deviceId: currentDeviceId,
+          devicesUsed: nextDevices,
+          anomalies,
           location: coordsInfo,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
