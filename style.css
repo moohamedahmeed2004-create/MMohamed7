@@ -390,7 +390,7 @@ table th {
   color: #f87171;
 }
 
-.login-overlay,
+/* Modals - مخفية افتراضياً ولا تظهر إلا بـ .is-open */
 .modal-backdrop {
   display: none;
   position: fixed;
@@ -401,6 +401,26 @@ table th {
   align-items: center;
   padding: 16px;
   z-index: 1000;
+}
+
+.modal-backdrop.is-open {
+  display: flex;
+}
+
+.login-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 11, 16, 0.88);
+  backdrop-filter: blur(5px);
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  z-index: 9999;
+}
+
+.login-overlay.is-open {
+  display: flex;
 }
 
 .login-card,
