@@ -203,6 +203,10 @@ function switchTab(tabId, linkEl) {
   if (tabId === 'tab-months-archive') renderClosedMonthsArchive();
 }
 function openModal(id) {
+  document.querySelectorAll('.modal-backdrop').forEach(m => {
+    m.classList.remove('is-open');
+    m.style.display = 'none';
+  });
   const el = document.getElementById(id);
   if (el) {
     el.classList.add('is-open');
