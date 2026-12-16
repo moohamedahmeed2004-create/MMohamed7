@@ -26,7 +26,7 @@
   <div class="app-layout">
     <aside class="sidebar">
       <div class="brand-box">
-        <div class="brand-title"><i class="fas fa-coins" style="color:var(--gold)"></i> <span data-i18n="brand">Office Desk</span></div>
+        <div class="brand-title"><i class="fas fa-crown" style="color:var(--gold-bright)"></i> <span data-i18n="brand">Office Desk</span></div>
         <div id="roleBadge" style="margin-top:8px;"></div>
       </div>
 
@@ -340,7 +340,7 @@
   <!-- Modals -->
   <div id="txModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>إضافة / تعديل معاملة</h3><button onclick="closeModal('txModal')">&times;</button></div>
+      <div class="modal-header"><h3>إضافة / تعديل معاملة</h3><button type="button" onclick="closeModal('txModal')">&times;</button></div>
       <form id="txForm">
         <input type="hidden" id="txEditId" />
         <label>الموظف</label><select id="txSalesSelect" required></select>
@@ -358,7 +358,7 @@
 
   <div id="amanModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>تمويل أمان</h3><button onclick="closeModal('amanModal')">&times;</button></div>
+      <div class="modal-header"><h3>تمويل أمان</h3><button type="button" onclick="closeModal('amanModal')">&times;</button></div>
       <form id="amanForm">
         <label>الموظف</label><select id="amanSalesSelect" required></select>
         <label>المبلغ (ج.م)</label><input type="number" step="any" id="amanAmountInput" oninput="updateAmanComm()" required />
@@ -371,7 +371,7 @@
 
   <div id="calcModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>حاسبة الأقساط</h3><button onclick="closeModal('calcModal')">&times;</button></div>
+      <div class="modal-header"><h3>حاسبة الأقساط</h3><button type="button" onclick="closeModal('calcModal')">&times;</button></div>
       <label>مبلغ مرجعي</label><input type="number" step="any" id="refAmt" value="10000" oninput="calcInstallment()" />
       <label>عدد شهور المرجعي</label><input type="number" id="refMos" value="24" oninput="calcInstallment()" />
       <label>قسط المرجعي الشهري</label><input type="number" step="any" id="refInst" value="500" oninput="calcInstallment()" />
@@ -384,7 +384,7 @@
 
   <div id="customerModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>إضافة عميل</h3><button onclick="closeModal('customerModal')">&times;</button></div>
+      <div class="modal-header"><h3>إضافة عميل</h3><button type="button" onclick="closeModal('customerModal')">&times;</button></div>
       <form id="customerForm">
         <label>اسم العميل</label><input type="text" id="custName" required />
         <label>رقم الموبايل</label><input type="text" id="custPhone" required />
@@ -399,7 +399,7 @@
 
   <div id="empModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>إضافة موظف</h3><button onclick="closeModal('empModal')">&times;</button></div>
+      <div class="modal-header"><h3>إضافة موظف</h3><button type="button" onclick="closeModal('empModal')">&times;</button></div>
       <form id="empForm">
         <label>اسم الموظف</label><input type="text" id="empNameInput" required />
         <label>كلمة المرور للسكان</label><input type="text" id="empPassInput" value="1234" required />
@@ -412,7 +412,7 @@
 
   <div id="passModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>تعديل كلمة مرور الموظف</h3><button onclick="closeModal('passModal')">&times;</button></div>
+      <div class="modal-header"><h3>تعديل كلمة مرور الموظف</h3><button type="button" onclick="closeModal('passModal')">&times;</button></div>
       <form id="passForm">
         <input type="hidden" id="passEmpId" />
         <label>الموظف</label><input type="text" id="passEmpName" readonly />
@@ -424,7 +424,7 @@
 
   <div id="empAdjModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3 id="empAdjTitle">تسوية مالية / إجازة</h3><button onclick="closeModal('empAdjModal')">&times;</button></div>
+      <div class="modal-header"><h3 id="empAdjTitle">تسوية مالية / إجازة</h3><button type="button" onclick="closeModal('empAdjModal')">&times;</button></div>
       <form id="empAdjForm">
         <input type="hidden" id="adjEmpId" />
         <input type="hidden" id="adjType" />
@@ -436,7 +436,7 @@
 
   <div id="manualAttModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>تسجيل / تعديل حضور يدوي</h3><button onclick="closeModal('manualAttModal')">&times;</button></div>
+      <div class="modal-header"><h3>تسجيل / تعديل حضور يدوي</h3><button type="button" onclick="closeModal('manualAttModal')">&times;</button></div>
       <form id="manualAttForm">
         <label>الموظف</label><select id="manualAttEmp" required></select>
         <label>التاريخ</label><input type="date" id="manualAttDate" required />
@@ -449,7 +449,7 @@
 
   <div id="backupModal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>النسخ الاحتياطي والاستعادة</h3><button onclick="closeModal('backupModal')">&times;</button></div>
+      <div class="modal-header"><h3>النسخ الاحتياطي والاستعادة</h3><button type="button" onclick="closeModal('backupModal')">&times;</button></div>
       <div id="backupReminderBanner" style="display:none;padding:10px;border-radius:8px;background:rgba(245,158,11,0.14);color:#fbbf24;margin-bottom:10px;"></div>
       <div style="margin-bottom:8px;">آخر حفظ تلقائي في المتصفح: <b id="lastBackupTime">-</b></div>
       <div style="margin-bottom:12px;">آخر تنزيل ملف خارجي: <b id="lastDownloadBackupTime">-</b></div>
@@ -463,7 +463,7 @@
 
   <div id="alertsModal" class="modal-backdrop">
     <div class="modal-card" style="max-width:560px;">
-      <div class="modal-header"><h3>تنبيهات اليوم والرقابة</h3><button onclick="closeModal('alertsModal')">&times;</button></div>
+      <div class="modal-header"><h3>تنبيهات اليوم والرقابة</h3><button type="button" onclick="closeModal('alertsModal')">&times;</button></div>
       <div id="alertsContent"></div>
       <div class="modal-actions"><button type="button" class="btn-secondary" onclick="closeModal('alertsModal')">إغلاق</button></div>
     </div>
