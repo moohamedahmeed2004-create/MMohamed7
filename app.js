@@ -33,6 +33,58 @@ function plus14Days(dateStr) {
   return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
 }
 
+async function getTrustedServerTime() {
+  const localNow = new Date();
+  const localMs = localNow.getTime();
+  let serverMs = localMs;
+  let source = 'local_fallback';
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch('https://worldtimeapi.org/api/timezone/Africa/Cairo', {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      if (typeof data.unixtime === 'number') {
+        serverMs = data.unixtime * 1000;
+        source = 'worldtimeapi_cairo';
+      }
+    }
+  } catch (e) {
+    source = 'local_fallback';
+  }
+
+  const srvDate = new Date(serverMs);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(srvDate);
+
+  const map = {};
+  parts.forEach(p => { map[p.type] = p.value; });
+
+  const dateStr = `${map.year}-${map.month}-${map.day}`;
+  const timeHM = `${map.hour}:${map.minute}`;
+  const skewMinutes = Math.round(Math.abs(localMs - serverMs) / 60000);
+
+  return {
+    dateStr,
+    timeHM,
+    serverMs,
+    skewMinutes,
+    source
+  };
+}
+
 function getAdminRole() {
   return sessionStorage.getItem('office_admin_role') || '';
 }
@@ -69,12 +121,13 @@ function applyRolePermissionsUI() {
 
 async function logAudit(action, moduleName, oldVal, newVal) {
   try {
+    const srv = await getTrustedServerTime();
     await db.collection('audit_logs').add({
       action,
       module: moduleName,
       actor: getActorLabel(),
-      timestamp: new Date().toLocaleString('ar-EG'),
-      createdAtMs: Date.now(),
+      timestamp: `${srv.dateStr} ${srv.timeHM}`,
+      createdAtMs: srv.serverMs,
       oldValue: oldVal === null || oldVal === undefined ? '-' : (typeof oldVal === 'string' ? oldVal : JSON.stringify(oldVal)),
       newValue: newVal === null || newVal === undefined ? '-' : (typeof newVal === 'string' ? newVal : JSON.stringify(newVal))
     });
@@ -220,6 +273,7 @@ function getRowAnomalies(rec, dayStr = todayYMD()) {
   if (Number(rec.scanCount || 0) > 2) list.push('تكرار سكان');
   if (Array.isArray(rec.devicesUsed) && rec.devicesUsed.length > 1) list.push('تسجيل من أكتر من جهاز');
   if (rec.manualEdit) list.push('وقت اتعدل يدويًا');
+  if (Number(rec.clockSkewMinutes || 0) > 3) list.push(`فرق ساعة الجهاز (${rec.clockSkewMinutes} د)`);
   return [...new Set(list)];
 }
 
@@ -637,11 +691,12 @@ async function closeEmployeeMonth(e) {
   const notes = document.getElementById('closingNotesInput').value.trim();
   const emp = employees.find(x => x.name === empName);
   if (!emp) return;
+  const srv = await getTrustedServerTime();
   const s = getEmpMonthlySummary(emp, month);
   const txCount = transactions.filter(t => t.salesRep === empName && t.status !== 'مرفوض' && String(t.date || '').startsWith(month)).length;
   const payload = {
     month, empName, txCount, baseSalary: Number(emp.salary || 0),
-    commissions: s.totalComm, totalDeductions: s.totalDeductions, netPayable: s.netPayable, notes, createdAtMs: Date.now()
+    commissions: s.totalComm, totalDeductions: s.totalDeductions, netPayable: s.netPayable, notes, createdAtMs: srv.serverMs
   };
   await db.collection('closings').add(payload);
   await logAudit('تقفيل شهر موظف', 'التقفيل', '-', `${empName} (${month}) - صافي: ${s.netPayable.toFixed(2)}`);
@@ -729,9 +784,16 @@ function openCustomerModal() { if (!canWriteData()) return; document.getElementB
 function openEmpModal() { if (!canWriteData()) return; document.getElementById('empForm').reset(); document.getElementById('empPassInput').value = '1234'; document.getElementById('empSalaryInput').value = '5000'; document.getElementById('empLeaveInput').value = '21'; openModal('empModal'); }
 function openPassModal(id, name, p) { if (!canWriteData()) return; document.getElementById('passEmpId').value = id; document.getElementById('passEmpName').value = name; document.getElementById('passNewValue').value = p; openModal('passModal'); }
 function openAdjModal(id, type, title, label) { if (!canWriteData()) return; document.getElementById('empAdjForm').reset(); document.getElementById('adjEmpId').value = id; document.getElementById('adjType').value = type; document.getElementById('empAdjTitle').textContent = title; document.getElementById('adjAmountLabel').textContent = label; openModal('empAdjModal'); }
-function openManualAttModal() { if (!canWriteData()) return; document.getElementById('manualAttForm').reset(); document.getElementById('manualAttDate').value = todayYMD(); openModal('manualAttModal'); }
+async function openManualAttModal() {
+  if (!canWriteData()) return;
+  document.getElementById('manualAttForm').reset();
+  const srv = await getTrustedServerTime();
+  document.getElementById('manualAttDate').value = srv.dateStr;
+  document.getElementById('manualAttIn').value = srv.timeHM;
+  openModal('manualAttModal');
+}
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   let savedLang = 'ar';
   let savedScanUrl = '';
   let lastB = '';
@@ -743,8 +805,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   applyLang(savedLang);
   checkAdminAuth();
-  document.getElementById('attFilterMonth').value = currentYM();
-  document.getElementById('closingMonthInput').value = currentYM();
+  const srvInit = await getTrustedServerTime();
+  document.getElementById('attFilterMonth').value = srvInit.dateStr.slice(0, 7);
+  document.getElementById('closingMonthInput').value = srvInit.dateStr.slice(0, 7);
   document.getElementById('scanUrlInput').value = savedScanUrl || defaultScanUrl();
   if (lastB && document.getElementById('lastBackupTime')) document.getElementById('lastBackupTime').textContent = lastB;
   renderScanQR();
@@ -760,8 +823,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (provider === '__new__') provider = document.getElementById('customProviderInput').value.trim() || 'أخرى';
     const amount = Number(document.getElementById('txAmountInput').value || 0);
     const rate = Number(document.getElementById('txRateInput').value || 0);
-    const day = oldTx?.date || todayYMD();
-    const payload = { salesRep: document.getElementById('txSalesSelect').value, type: document.getElementById('txTypeSelect').value, provider, amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: document.getElementById('txStatusSelect').value, date: day, createdAtMs: oldTx?.createdAtMs || Date.now() };
+    const srv = await getTrustedServerTime();
+    const day = oldTx?.date || srv.dateStr;
+    const payload = { salesRep: document.getElementById('txSalesSelect').value, type: document.getElementById('txTypeSelect').value, provider, amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: document.getElementById('txStatusSelect').value, date: day, createdAtMs: oldTx?.createdAtMs || srv.serverMs };
     if (editId) {
       await db.collection('transactions').doc(editId).update(payload);
       await logAudit('تعديل معاملة', 'المعاملات', oldTx, payload);
@@ -777,8 +841,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!canWriteData()) return;
     const amount = Number(document.getElementById('amanAmountInput').value || 0);
     const rate = Number(document.getElementById('amanRateInput').value || 0);
-    const day = todayYMD();
-    const payload = { salesRep: document.getElementById('amanSalesSelect').value, type: 'تمويل أمان', provider: 'Aman', amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: 'تم الصرف', date: day, createdAtMs: Date.now() };
+    const srv = await getTrustedServerTime();
+    const day = srv.dateStr;
+    const payload = { salesRep: document.getElementById('amanSalesSelect').value, type: 'تمويل أمان', provider: 'Aman', amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: 'تم الصرف', date: day, createdAtMs: srv.serverMs };
     await db.collection('transactions').add(payload);
     await logAudit('إضافة تمويل أمان', 'المعاملات', null, payload);
     closeModal('amanModal');
@@ -787,7 +852,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('customerForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (!canWriteData()) return;
-    const payload = { name: document.getElementById('custName').value.trim(), phone: document.getElementById('custPhone').value.trim(), salesRep: document.getElementById('custSalesSelect').value, followUp: document.getElementById('custFollowUp').value, status: document.getElementById('custStatus').value, notes: document.getElementById('custNotes').value.trim(), createdAtMs: Date.now() };
+    const srv = await getTrustedServerTime();
+    const payload = { name: document.getElementById('custName').value.trim(), phone: document.getElementById('custPhone').value.trim(), salesRep: document.getElementById('custSalesSelect').value, followUp: document.getElementById('custFollowUp').value, status: document.getElementById('custStatus').value, notes: document.getElementById('custNotes').value.trim(), createdAtMs: srv.serverMs };
     await db.collection('customers').add(payload);
     await logAudit('إضافة عميل', 'العملاء', null, payload);
     closeModal('customerModal');
@@ -861,8 +927,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('manualAttForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (!canWriteData()) return;
+    const srv = await getTrustedServerTime();
     const empName = document.getElementById('manualAttEmp').value, emp = employees.find(x => x.name === empName);
-    const date = document.getElementById('manualAttDate').value || todayYMD(), checkIn = document.getElementById('manualAttIn').value || '-', checkOut = document.getElementById('manualAttOut').value || '-';
+    const date = document.getElementById('manualAttDate').value || srv.dateStr;
+    const checkIn = document.getElementById('manualAttIn').value || '-';
+    const checkOut = document.getElementById('manualAttOut').value || '-';
     const docId = `${date}_${emp ? emp.id : empName}`;
     const oldAtt = attendance.find(x => x.id === docId) || null;
     let lateMinutes = 0, lateDeduction = 0;
@@ -877,10 +946,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const existingAnomalies = Array.isArray(oldAtt?.anomalies) ? oldAtt.anomalies : [];
     const anomalies = [...new Set([...existingAnomalies, 'وقت اتعدل يدويًا'])];
+    if (srv.skewMinutes > 3) anomalies.push(`فرق ساعة الجهاز (${srv.skewMinutes} د)`);
     const payload = {
       empId: emp ? emp.id : '', empName, date, checkIn, checkInDisplay: checkIn,
       checkOut, checkOutDisplay: checkOut, lateMinutes, lateDeduction,
       isLate: lateMinutes > 0, manualEdit: true, anomalies,
+      clockSkewMinutes: srv.skewMinutes, timeSource: srv.source,
       scanCount: Number(oldAtt?.scanCount || 0) + 1
     };
     await db.collection('attendance').doc(docId).set(payload, { merge: true });
