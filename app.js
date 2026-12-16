@@ -1,5 +1,5 @@
 const DEFAULT_PROVIDERS = ['Tru', 'ValU', 'Forsa', 'Blnk', 'Aman', 'Souhoola', 'Contact', 'Halan'];
-let employees = [], transactions = [], customers = [], attendance = [], closings = [];
+let employees = [], transactions = [], customers = [], attendance = [], closings = [], deviceAlerts = [], auditLogs = [];
 let shiftSettings = { start: '12:00', grace: 30, mode: 'fixed', amount: 50, geoEnabled: false, officeLat: '', officeLng: '', geoRadius: 150 };
 
 const LANG_TEXT = {
@@ -33,7 +33,56 @@ function plus14Days(dateStr) {
   return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
 }
 
-/* اللغة */
+function getAdminRole() {
+  return sessionStorage.getItem('office_admin_role') || '';
+}
+function getActorLabel() {
+  const role = getAdminRole();
+  return role === 'viewer' ? 'doaa (عرض فقط)' : 'Mohamed (إدارة)';
+}
+function isViewerRole() {
+  return getAdminRole() === 'viewer';
+}
+function canWriteData() {
+  const role = getAdminRole();
+  if (role === 'admin') return true;
+  alert('حساب مدير العرض فقط لا يملك صلاحية الإضافة أو التعديل أو الحذف.');
+  return false;
+}
+function applyRolePermissionsUI() {
+  const viewer = isViewerRole();
+  document.querySelectorAll('.admin-only-btn').forEach(el => {
+    el.style.display = viewer ? 'none' : '';
+  });
+  document.querySelectorAll('.admin-only-section').forEach(el => {
+    el.style.display = viewer ? 'none' : '';
+  });
+  const badge = document.getElementById('roleBadge');
+  if (badge) {
+    const role = getAdminRole();
+    if (!role) { badge.innerHTML = ''; return; }
+    badge.innerHTML = viewer
+      ? '<span class="badge-viewer">مدير للعرض فقط</span>'
+      : '<span class="badge-ok">صلاحية كاملة</span>';
+  }
+}
+
+async function logAudit(action, moduleName, oldVal, newVal) {
+  try {
+    await db.collection('audit_logs').add({
+      action,
+      module: moduleName,
+      actor: getActorLabel(),
+      timestamp: new Date().toLocaleString('ar-EG'),
+      createdAtMs: Date.now(),
+      oldValue: oldVal === null || oldVal === undefined ? '-' : (typeof oldVal === 'string' ? oldVal : JSON.stringify(oldVal)),
+      newValue: newVal === null || newVal === undefined ? '-' : (typeof newVal === 'string' ? newVal : JSON.stringify(newVal))
+    });
+  } catch (e) {
+    console.warn('Audit log skipped:', e.message);
+  }
+}
+
 function applyLang(lang) {
   const l = lang === 'en' ? 'en' : 'ar';
   localStorage.setItem('office_ui_lang', l);
@@ -48,19 +97,44 @@ function applyLang(lang) {
 }
 function toggleLang() { applyLang((localStorage.getItem('office_ui_lang') || 'ar') === 'ar' ? 'en' : 'ar'); }
 
-/* تسجيل الدخول */
 function checkAdminAuth() {
   const ok = sessionStorage.getItem('office_admin_logged') === '1';
   document.getElementById('loginOverlay').style.display = ok ? 'none' : 'flex';
+  applyRolePermissionsUI();
 }
 function handleAdminLogin(e) {
   e.preventDefault();
-  if (document.getElementById('adminUserInput').value.trim() === 'Mohamed' && document.getElementById('adminPassInput').value.trim() === '614511') {
+  const user = document.getElementById('adminUserInput').value.trim();
+  const pass = document.getElementById('adminPassInput').value.trim();
+  if (user === 'Mohamed' && pass === '614511') {
     sessionStorage.setItem('office_admin_logged', '1');
+    sessionStorage.setItem('office_admin_role', 'admin');
     checkAdminAuth();
-  } else alert('بيانات الدخول غير صحيحة');
+    renderAllTables();
+  } else if (user.toLowerCase() === 'doaa' && pass === '8522') {
+    sessionStorage.setItem('office_admin_logged', '1');
+    sessionStorage.setItem('office_admin_role', 'viewer');
+    checkAdminAuth();
+    renderAllTables();
+  } else {
+    alert('بيانات الدخول غير صحيحة');
+  }
 }
-function logoutAdmin() { sessionStorage.removeItem('office_admin_logged'); checkAdminAuth(); }
+function logoutAdmin() {
+  sessionStorage.removeItem('office_admin_logged');
+  sessionStorage.removeItem('office_admin_role');
+  checkAdminAuth();
+}
+
+function renderAllTables() {
+  renderTransactionsTable();
+  renderCustomersTable();
+  renderEmployeesTable();
+  renderAttendanceTable();
+  renderClosingsTable();
+  renderAuditLogTable();
+  renderSalesSidebar();
+}
 
 function switchTab(tabId, linkEl) {
   document.querySelectorAll('.tab-section').forEach(s => s.classList.remove('active'));
@@ -71,18 +145,22 @@ function switchTab(tabId, linkEl) {
 function openModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'flex'; }
 function closeModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
 
-/* النسخة الاحتياطية التلقائية */
 function buildSnapshotObject() {
   return { savedAt: new Date().toLocaleString('ar-EG'), employees, transactions, customers, attendance, closings, shiftSettings };
 }
 function runAutoBackupNow() {
-  const snap = buildSnapshotObject();
-  localStorage.setItem('office_auto_backup_v1', JSON.stringify(snap));
-  localStorage.setItem('office_last_backup_time', snap.savedAt);
-  const lbl = document.getElementById('lastBackupTime');
-  if (lbl) lbl.textContent = snap.savedAt;
+  try {
+    const snap = buildSnapshotObject();
+    localStorage.setItem('office_auto_backup_v1', JSON.stringify(snap));
+    localStorage.setItem('office_last_backup_time', snap.savedAt);
+    const lbl = document.getElementById('lastBackupTime');
+    if (lbl) lbl.textContent = snap.savedAt;
+  } catch (e) {
+    // تجاهل خطأ حظر التخزين من المتصفح حتى لا يتوقف السيستم
+  }
 }
 function openBackupModal() {
+  if (!canWriteData()) return;
   runAutoBackupNow();
   openModal('backupModal');
 }
@@ -94,6 +172,7 @@ function downloadBackupJson() {
   a.click();
 }
 async function restoreBackupJson(ev) {
+  if (!canWriteData()) return;
   const file = ev.target.files?.[0];
   if (!file) return;
   const data = JSON.parse(await file.text());
@@ -106,11 +185,44 @@ async function restoreBackupJson(ev) {
       else await db.collection(col).add(copy);
     }
   }
+  await logAudit('استعادة نسخة احتياطية', 'النسخ الاحتياطي', '-', file.name);
   alert('تمت استعادة النسخة الاحتياطية بنجاح');
   closeModal('backupModal');
 }
 
-/* حساب بيانات الموظف الشهرية */
+function parseHM(t) {
+  if (!t || !/^\d{2}:\d{2}$/.test(String(t))) return null;
+  const [h, m] = String(t).split(':').map(Number);
+  return h * 60 + m;
+}
+function calcWorkHours(rec) {
+  const inM = parseHM(rec.checkIn);
+  const outM = parseHM(rec.checkOut);
+  if (inM === null || outM === null || outM < inM) return 0;
+  return (outM - inM) / 60;
+}
+function getRowAnomalies(rec, dayStr = todayYMD()) {
+  const list = Array.isArray(rec.anomalies) ? [...rec.anomalies] : [];
+  const inM = parseHM(rec.checkIn);
+  const outM = parseHM(rec.checkOut);
+  if ((!rec.checkIn || rec.checkIn === '-') && rec.checkOut && rec.checkOut !== '-') list.push('انصراف من غير حضور');
+  if (inM !== null && outM !== null) {
+    if (outM < inM) list.push('الانصراف قبل الحضور');
+    else {
+      const diff = outM - inM;
+      if (diff < 5) list.push('الفرق أقل من 5 دقائق');
+      if (diff > 14 * 60) list.push('الفرق أكثر من 14 ساعة');
+    }
+  }
+  if (rec.checkIn && rec.checkIn !== '-' && (!rec.checkOut || rec.checkOut === '-') && String(rec.date || '') < dayStr) {
+    list.push('مفيش انصراف');
+  }
+  if (Number(rec.scanCount || 0) > 2) list.push('تكرار سكان');
+  if (Array.isArray(rec.devicesUsed) && rec.devicesUsed.length > 1) list.push('تسجيل من أكتر من جهاز');
+  if (rec.manualEdit) list.push('وقت اتعدل يدويًا');
+  return [...new Set(list)];
+}
+
 function getEmpMonthlySummary(emp, month = currentYM()) {
   const empTx = transactions.filter(t => t.salesRep === emp.name && t.status !== 'مرفوض' && String(t.date || '').startsWith(month));
   const withdrawnVolume = empTx.reduce((s, t) => s + Number(t.amount || 0), 0);
@@ -118,26 +230,33 @@ function getEmpMonthlySummary(emp, month = currentYM()) {
   const avgRate = withdrawnVolume > 0 ? ((dealsComm / withdrawnVolume) * 100).toFixed(2) : '0.00';
 
   const empAtt = attendance.filter(a => a.empName === emp.name && String(a.date || '').startsWith(month));
-  const lateDays = empAtt.filter(a => Number(a.lateMinutes || 0) > 0).length;
+  const presentDays = empAtt.filter(a => a.checkIn && a.checkIn !== '-').length;
+  const lateDays = empAtt.filter(a => Number(a.lateMinutes || 0) > 0 || a.isLate).length;
   const lateMins = empAtt.reduce((s, a) => s + Number(a.lateMinutes || 0), 0);
   const lateDeduction = empAtt.reduce((s, a) => s + Number(a.lateDeduction || 0), 0);
+  const totalHours = empAtt.reduce((s, a) => s + calcWorkHours(a), 0);
+  const anomalyDays = empAtt.filter(a => getRowAnomalies(a).length > 0).length;
 
   const totalComm = Number(emp.commissions || 0) + dealsComm;
   const totalDeductions = Number(emp.advances || 0) + Number(emp.deductions || 0) + lateDeduction;
   const netPayable = Number(emp.salary || 0) + totalComm - totalDeductions;
 
-  return { withdrawnVolume, avgRate, lateDays, lateMins, lateDeduction, totalComm, totalDeductions, netPayable };
+  return {
+    withdrawnVolume, avgRate, presentDays, lateDays, lateMins,
+    lateDeduction, totalHours, anomalyDays, totalComm, totalDeductions, netPayable
+  };
 }
 
-/* الجرس للتنبيهات */
 function updateBellAlerts() {
   const day = todayYMD();
   const todayLogs = attendance.filter(a => a.date === day);
   const lateToday = todayLogs.filter(a => Number(a.lateMinutes || 0) > 0 || a.isLate);
   const checkedInNames = new Set(todayLogs.filter(a => a.checkIn && a.checkIn !== '-').map(a => a.empName));
   const missingToday = employees.filter(e => !checkedInNames.has(e.name));
-  const totalAlerts = lateToday.length + missingToday.length;
+  const anomalyToday = todayLogs.filter(a => getRowAnomalies(a, day).length > 0);
+  const deviceAttemptsToday = deviceAlerts.filter(d => d.date === day);
 
+  const totalAlerts = lateToday.length + missingToday.length + anomalyToday.length + deviceAttemptsToday.length;
   const badge = document.getElementById('bellCount');
   if (badge) badge.textContent = String(totalAlerts);
 
@@ -148,23 +267,75 @@ function updateBellAlerts() {
       <h4 style="color:#f87171;margin-bottom:6px;">متأخرون اليوم (${lateToday.length})</h4>
       ${lateToday.length ? lateToday.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);">• <b>${esc(x.empName)}</b> — تأخير ${Number(x.lateMinutes || 0)} دقيقة (خصم ${Number(x.lateDeduction || 0)} ج.م)</div>`).join('') : '<div style="color:var(--text-secondary)">لا يوجد متأخرون اليوم</div>'}
     </div>
-    <div>
+    <div style="margin-bottom:14px;">
       <h4 style="color:var(--gold-bright);margin-bottom:6px;">لم يسجلوا حضور اليوم (${missingToday.length})</h4>
-      ${missingToday.length ? missingToday.map(e => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;"><span>• <b>${esc(e.name)}</b></span><button class="btn-action" onclick="quickMarkLeave('${esc(e.id)}')">تسجيل إجازة</button></div>`).join('') : '<div style="color:var(--text-secondary)">الجميع سجل حضور اليوم</div>'}
+      ${missingToday.length ? missingToday.map(e => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;"><span>• <b>${esc(e.name)}</b></span>${isViewerRole() ? '' : `<button class="btn-action" onclick="quickMarkLeave('${esc(e.id)}')">تسجيل إجازة</button>`}</div>`).join('') : '<div style="color:var(--text-secondary)">الجميع سجل حضور اليوم</div>'}
+    </div>
+    <div style="margin-bottom:14px;">
+      <h4 style="color:#fb923c;margin-bottom:6px;">حالات غريبة اليوم (${anomalyToday.length})</h4>
+      ${anomalyToday.length ? anomalyToday.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);">• <b>${esc(x.empName)}</b> — ${esc(getRowAnomalies(x, day).join('، '))}</div>`).join('') : '<div style="color:var(--text-secondary)">لا توجد حالات غريبة اليوم</div>'}
+    </div>
+    <div>
+      <h4 style="color:#f43f5e;margin-bottom:6px;">محاولات تسجيل من جهاز آخر اليوم (${deviceAttemptsToday.length})</h4>
+      ${deviceAttemptsToday.length ? deviceAttemptsToday.map(d => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);">• <b>${esc(d.empName)}</b> (${esc(d.time || '-')}) — جهاز محظور: <code>${esc(d.attemptedDeviceId)}</code></div>`).join('') : '<div style="color:var(--text-secondary)">لا توجد محاولات من جهاز آخر اليوم</div>'}
     </div>
   `;
 }
 
 async function quickMarkLeave(empId) {
+  if (!canWriteData()) return;
   const emp = employees.find(x => x.id === empId);
   if (!emp) return;
-  await db.collection('employees').doc(empId).update({ vacationBalance: Number(emp.vacationBalance ?? 21) - 1 });
+  const oldBal = Number(emp.vacationBalance ?? 21);
+  const newBal = oldBal - 1;
+  await db.collection('employees').doc(empId).update({ vacationBalance: newBal });
+  await logAudit('خصم يوم إجازة', 'الموظفين', `${emp.name}: ${oldBal} يوم`, `${emp.name}: ${newBal} يوم`);
   alert(`تم خصم يوم إجازة من رصيد ${emp.name}`);
 }
 
 function openAlertsModal() { updateBellAlerts(); openModal('alertsModal'); }
 
-/* شيت إكسيل منظم للمدير (الاسم، القبض بالعمولة، المسحوب، النسبة، التأخيرات، المخصوم) */
+async function resetEmployeeDevice(empId) {
+  if (!canWriteData()) return;
+  const emp = employees.find(x => x.id === empId);
+  if (!emp) return;
+  if (!confirm(`تصفير الجهاز المرتبط بالموظف ${emp.name} ليتمكن من الربط بهاتف جديد؟`)) return;
+  const oldDev = emp.boundDeviceId || 'غير مرتبط';
+  await db.collection('employees').doc(empId).update({ boundDeviceId: '', boundDeviceLabel: '' });
+  await logAudit('تصفير الجهاز', 'الموظفين', `${emp.name} (${oldDev})`, `${emp.name} (غير مرتبط)`);
+  alert(`تم تصفير جهاز ${emp.name}`);
+}
+
+function exportMonthlySummaryExcel() {
+  const month = document.getElementById('attFilterMonth')?.value || currentYM();
+  const header = [
+    'اسم الموظف', 'أيام الحضور', 'أيام التأخير', 'دقائق التأخير',
+    'خصم التأخير (ج.م)', 'إجمالي الساعات', 'أيام التنبيه', 'صافي القبض (ج.م)'
+  ];
+  const rows = [header];
+
+  employees.forEach(emp => {
+    const s = getEmpMonthlySummary(emp, month);
+    rows.push([
+      emp.name,
+      s.presentDays,
+      s.lateDays,
+      s.lateMins,
+      Number(s.lateDeduction.toFixed(2)),
+      Number(s.totalHours.toFixed(2)),
+      s.anomalyDays,
+      Number(s.netPayable.toFixed(2))
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 14 }, { wch: 18 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `ملخص_${month}`);
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.writeFile(wb, `ملخص_شهري_${month}.xlsx`);
+}
+
 function exportManagerExcel() {
   const month = document.getElementById('attFilterMonth')?.value || currentYM();
   const header = ['اسم الموظف', 'القبض بالعمولة (ج.م)', 'إجمالي المسحوب طول الشهر (ج.م)', 'نسبة العمولة (%)', 'التأخيرات', 'إجمالي المخصوم (ج.م)'];
@@ -197,7 +368,6 @@ function exportCustomersExcel() {
   XLSX.writeFile(wb, `customers_${todayYMD()}.xlsx`);
 }
 
-/* ربط Firestore اللحظي */
 function initRealtimeListeners() {
   db.collection('employees').onSnapshot(snap => {
     employees = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
@@ -237,6 +407,16 @@ function initRealtimeListeners() {
     renderClosingsTable();
   });
 
+  db.collection('device_alerts').onSnapshot(snap => {
+    deviceAlerts = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+    updateBellAlerts();
+  });
+
+  db.collection('audit_logs').onSnapshot(snap => {
+    auditLogs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+    renderAuditLogTable();
+  });
+
   db.collection('settings').doc('shift').onSnapshot(doc => {
     if (doc.exists) {
       shiftSettings = { ...shiftSettings, ...doc.data() };
@@ -269,7 +449,6 @@ function populateEmployeeDropdowns() {
   }
 }
 
-/* فريق العمل يظهر العمولة والقبض بالعمولة */
 function renderSalesSidebar() {
   const ul = document.getElementById('salesList');
   if (!ul) return;
@@ -313,6 +492,7 @@ function renderStats() {
 function renderTransactionsTable() {
   const tb = document.getElementById('transactionsTable');
   if (!tb) return;
+  const viewer = isViewerRole();
   if (!transactions.length) {
     tb.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-secondary)">لا توجد معاملات مسجلة</td></tr>';
     return;
@@ -323,10 +503,10 @@ function renderTransactionsTable() {
       <td>${Number(tx.amount || 0).toLocaleString('en-US')} ج.م</td><td>${Number(tx.rate || 0)}%</td>
       <td style="color:var(--gold-bright);font-weight:700;">${Number(tx.commission || 0).toLocaleString('en-US')} ج.م</td>
       <td>${esc(tx.payoutDate || plus14Days(tx.date))}</td><td>${esc(tx.status || 'تم الصرف')}</td><td>${esc(tx.date || '-')}</td>
-      <td>
+      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `
         <button class="btn-icon btn-edit" onclick="openTxModal('${esc(tx.id)}')"><i class="fas fa-edit"></i></button>
         <button class="btn-icon btn-delete" onclick="deleteDocById('transactions','${esc(tx.id)}')"><i class="fas fa-trash"></i></button>
-      </td>
+      `}</td>
     </tr>
   `).join('');
 }
@@ -334,11 +514,12 @@ function renderTransactionsTable() {
 function renderCustomersTable() {
   const tb = document.getElementById('customersTable');
   if (!tb) return;
+  const viewer = isViewerRole();
   tb.innerHTML = customers.length ? customers.map(c => `
     <tr>
       <td><b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.salesRep || '-')}</td>
       <td>${esc(c.followUp || '-')}</td><td>${esc(c.status || '-')}</td><td>${esc(c.notes || '-')}</td>
-      <td><button class="btn-icon btn-delete" onclick="deleteDocById('customers','${esc(c.id)}')"><i class="fas fa-trash"></i></button></td>
+      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('customers','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}</td>
     </tr>
   `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary)">لا يوجد عملاء</td></tr>';
 }
@@ -346,12 +527,15 @@ function renderCustomersTable() {
 function renderEmployeesTable() {
   const tb = document.getElementById('employeesTable');
   if (!tb) return;
+  const viewer = isViewerRole();
   tb.innerHTML = employees.length ? employees.map(emp => {
     const s = getEmpMonthlySummary(emp);
+    const devText = emp.boundDeviceId ? `<span class="badge-ok" title="${esc(emp.boundDeviceId)}">${esc(emp.boundDeviceLabel || 'مرتبط')}</span>` : '<span style="color:var(--text-secondary)">غير مرتبط</span>';
     return `
       <tr>
         <td><b>${esc(emp.name)}</b></td>
-        <td><span style="font-family:monospace;color:var(--gold-bright);margin-left:6px;">${esc(emp.password || '1234')}</span><button class="btn-action" onclick="openPassModal('${esc(emp.id)}','${esc(emp.name)}','${esc(emp.password || '1234')}')">تعديل</button></td>
+        <td>${devText} ${!viewer && emp.boundDeviceId ? `<button class="btn-action" onclick="resetEmployeeDevice('${esc(emp.id)}')">تصفير الجهاز</button>` : ''}</td>
+        <td>${viewer ? '••••' : `<span style="font-family:monospace;color:var(--gold-bright);margin-left:6px;">${esc(emp.password || '1234')}</span><button class="btn-action" onclick="openPassModal('${esc(emp.id)}','${esc(emp.name)}','${esc(emp.password || '1234')}')">تعديل</button>`}</td>
         <td>${Number(emp.salary || 0).toLocaleString('en-US')} ج.م</td>
         <td>${Number(emp.vacationBalance ?? 21)} يوم</td>
         <td>${Number(emp.advances || 0).toLocaleString('en-US')} ج.م</td>
@@ -359,19 +543,20 @@ function renderEmployeesTable() {
         <td style="color:#f87171;">${s.lateDeduction.toLocaleString('en-US')} ج.م</td>
         <td style="color:var(--gold-bright);">${s.totalComm.toLocaleString('en-US')} ج.م</td>
         <td style="color:var(--emerald);font-weight:800;">${s.netPayable.toLocaleString('en-US')} ج.م</td>
-        <td>
+        <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `
           <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','advance','تسجيل سلفة','مبلغ السلفة')">+ سلفة</button>
           <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','deduction','تسجيل خصم','مبلغ الخصم')">- خصم</button>
           <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','commission','عمولة يدوية','مبلغ العمولة')">+ عمولة</button>
           <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','leave','خصم إجازة','عدد الأيام')">إجازة</button>
           <button class="btn-icon btn-delete" onclick="deleteDocById('employees','${esc(emp.id)}')"><i class="fas fa-trash"></i></button>
-        </td>
+        `}</td>
       </tr>
     `;
-  }).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--text-secondary)">لا يوجد موظفون</td></tr>';
+  }).join('') : '<tr><td colspan="11" style="text-align:center;color:var(--text-secondary)">لا يوجد موظفون</td></tr>';
 }
 
 function fillCurrentOfficeLocation() {
+  if (!canWriteData()) return;
   if (!navigator.geolocation) return alert('المتصفح لا يدعم تحديد الموقع');
   navigator.geolocation.getCurrentPosition(pos => {
     document.getElementById('officeLatInput').value = pos.coords.latitude.toFixed(6);
@@ -381,6 +566,8 @@ function fillCurrentOfficeLocation() {
 }
 
 async function saveShiftSettings() {
+  if (!canWriteData()) return;
+  const oldCfg = { ...shiftSettings };
   const payload = {
     start: document.getElementById('shiftStartInput').value || '12:00',
     grace: Number(document.getElementById('shiftGraceInput').value || 0),
@@ -392,6 +579,7 @@ async function saveShiftSettings() {
     geoRadius: Number(document.getElementById('geoRadiusInput').value || 150)
   };
   await db.collection('settings').doc('shift').set(payload, { merge: true });
+  await logAudit('تعديل إعدادات الشيفت واللوكيشن', 'الإعدادات', oldCfg, payload);
   alert('تم حفظ إعدادات الشيفت واللوكيشن');
 }
 
@@ -400,7 +588,7 @@ function renderScanQR() {
   const inp = document.getElementById('scanUrlInput');
   const url = inp.value.trim() || defaultScanUrl();
   inp.value = url;
-  localStorage.setItem('office_scan_url', url);
+  try { localStorage.setItem('office_scan_url', url); } catch (e) {}
   const box = document.getElementById('qrBox');
   box.innerHTML = '';
   new QRCode(box, { text: url, width: 190, height: 190 });
@@ -416,23 +604,34 @@ function printScanQR() {
 function renderAttendanceTable() {
   const tb = document.getElementById('attendanceTable');
   if (!tb) return;
+  const viewer = isViewerRole();
   const mo = document.getElementById('attFilterMonth').value;
   const empFilter = document.getElementById('attFilterEmp').value;
   const filtered = attendance.filter(a => (!mo || String(a.date || '').startsWith(mo)) && (!empFilter || a.empName === empFilter));
-  tb.innerHTML = filtered.length ? filtered.map(a => `
-    <tr>
-      <td>${esc(a.date)}</td><td><b>${esc(a.empName)}</b></td>
-      <td>${esc(a.checkInDisplay || a.checkIn || '-')}</td><td>${esc(a.checkOutDisplay || a.checkOut || '-')}</td>
-      <td>${Number(a.lateMinutes || 0)}</td>
-      <td style="color:${Number(a.lateDeduction || 0) > 0 ? '#f87171' : 'inherit'};">${Number(a.lateDeduction || 0)} ج.م</td>
-      <td>${a.isLate ? '<span class="badge-late">متأخر</span>' : '<span class="badge-ok">في الموعد</span>'}</td>
-      <td><button class="btn-icon btn-delete" onclick="deleteDocById('attendance','${esc(a.id)}')"><i class="fas fa-trash"></i></button></td>
-    </tr>
-  `).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary)">لا توجد سجلات حضور</td></tr>';
+  tb.innerHTML = filtered.length ? filtered.map(a => {
+    const anomalies = getRowAnomalies(a);
+    const scans = Number(a.scanCount || (a.checkIn && a.checkIn !== '-' ? 1 : 0));
+    const alertCell = anomalies.length
+      ? `<span class="badge-anom" title="${esc(anomalies.join(' | '))}">${esc(anomalies.join('، '))}</span>`
+      : '<span style="color:var(--text-secondary)">سليم</span>';
+    return `
+      <tr>
+        <td>${esc(a.date)}</td><td><b>${esc(a.empName)}</b></td>
+        <td>${esc(a.checkInDisplay || a.checkIn || '-')}</td><td>${esc(a.checkOutDisplay || a.checkOut || '-')}</td>
+        <td>${Number(a.lateMinutes || 0)}</td>
+        <td style="color:${Number(a.lateDeduction || 0) > 0 ? '#f87171' : 'inherit'};">${Number(a.lateDeduction || 0)} ج.م</td>
+        <td>${a.isLate ? '<span class="badge-late">متأخر</span>' : '<span class="badge-ok">في الموعد</span>'}</td>
+        <td><b>${scans}</b></td>
+        <td>${alertCell}</td>
+        <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('attendance','${esc(a.id)}')"><i class="fas fa-trash"></i></button>`}</td>
+      </tr>
+    `;
+  }).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--text-secondary)">لا توجد سجلات حضور</td></tr>';
 }
 
 async function closeEmployeeMonth(e) {
   e.preventDefault();
+  if (!canWriteData()) return;
   const empName = document.getElementById('closingEmpSelect').value;
   const month = document.getElementById('closingMonthInput').value || currentYM();
   const notes = document.getElementById('closingNotesInput').value.trim();
@@ -440,16 +639,19 @@ async function closeEmployeeMonth(e) {
   if (!emp) return;
   const s = getEmpMonthlySummary(emp, month);
   const txCount = transactions.filter(t => t.salesRep === empName && t.status !== 'مرفوض' && String(t.date || '').startsWith(month)).length;
-  await db.collection('closings').add({
+  const payload = {
     month, empName, txCount, baseSalary: Number(emp.salary || 0),
     commissions: s.totalComm, totalDeductions: s.totalDeductions, netPayable: s.netPayable, notes, createdAtMs: Date.now()
-  });
+  };
+  await db.collection('closings').add(payload);
+  await logAudit('تقفيل شهر موظف', 'التقفيل', '-', `${empName} (${month}) - صافي: ${s.netPayable.toFixed(2)}`);
   document.getElementById('closingNotesInput').value = '';
 }
 
 function renderClosingsTable() {
   const tb = document.getElementById('closingsTable');
   if (!tb) return;
+  const viewer = isViewerRole();
   tb.innerHTML = closings.length ? closings.map(c => `
     <tr>
       <td>${esc(c.month)}</td><td><b>${esc(c.empName)}</b></td><td>${Number(c.txCount || 0)}</td>
@@ -458,14 +660,39 @@ function renderClosingsTable() {
       <td>${Number(c.totalDeductions || 0).toLocaleString('en-US')} ج.م</td>
       <td style="color:var(--emerald);font-weight:800;">${Number(c.netPayable || 0).toLocaleString('en-US')} ج.م</td>
       <td>${esc(c.notes || '-')}</td>
-      <td><button class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button></td>
+      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}</td>
     </tr>
   `).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-secondary)">لا توجد تقفيلات</td></tr>';
 }
 
-async function deleteDocById(col, id) { if (confirm('تأكيد الحذف؟')) await db.collection(col).doc(id).delete(); }
+function renderAuditLogTable() {
+  const tb = document.getElementById('auditLogTable');
+  if (!tb) return;
+  tb.innerHTML = auditLogs.length ? auditLogs.slice(0, 100).map(item => `
+    <tr>
+      <td><b>${esc(item.action)}</b></td>
+      <td>${esc(item.module || '-')}</td>
+      <td>${esc(item.actor || '-')}</td>
+      <td>${esc(item.timestamp || '-')}</td>
+      <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;" title="${esc(item.oldValue || '-')}">${esc(item.oldValue || '-')}</td>
+      <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(--gold-bright);" title="${esc(item.newValue || '-')}">${esc(item.newValue || '-')}</td>
+    </tr>
+  `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-secondary)">لا توجد عمليات مسجلة بعد</td></tr>';
+}
+
+async function deleteDocById(col, id) {
+  if (!canWriteData()) return;
+  if (col === 'audit_logs') return alert('سجل العمليات غير قابل للحذف.');
+  const arrMap = { employees, transactions, customers, attendance, closings };
+  const oldItem = (arrMap[col] || []).find(x => x.id === id) || null;
+  if (confirm('تأكيد الحذف؟')) {
+    await db.collection(col).doc(id).delete();
+    await logAudit('حذف سجل', col, oldItem, null);
+  }
+}
 
 function openTxModal(editId = '') {
+  if (!canWriteData()) return;
   const sel = document.getElementById('txProviderSelect');
   sel.innerHTML = DEFAULT_PROVIDERS.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('') + '<option value="__new__">+ إضافة جديد</option>';
   document.getElementById('customProviderBox').style.display = 'none';
@@ -488,7 +715,7 @@ function toggleCustomProvider() { document.getElementById('customProviderBox').s
 function updateTxComm() {
   document.getElementById('txCommPreview').textContent = `${((Number(document.getElementById('txAmountInput').value || 0) * Number(document.getElementById('txRateInput').value || 0)) / 100).toFixed(2)} ج.م`;
 }
-function openAmanModal() { document.getElementById('amanForm').reset(); updateAmanComm(); openModal('amanModal'); }
+function openAmanModal() { if (!canWriteData()) return; document.getElementById('amanForm').reset(); updateAmanComm(); openModal('amanModal'); }
 function updateAmanComm() {
   document.getElementById('amanCommPreview').textContent = `${((Number(document.getElementById('amanAmountInput').value || 0) * Number(document.getElementById('amanRateInput').value || 0)) / 100).toFixed(2)} ج.م`;
 }
@@ -498,19 +725,27 @@ function calcInstallment() {
   const ta = Number(document.getElementById('tgtAmt').value || 0), tm = Number(document.getElementById('tgtMos').value || 36);
   document.getElementById('calcMonthlyOut').textContent = `${((ta * ((ri * rm) / (ra * rm))) / (tm || 1)).toFixed(2)} ج.م`;
 }
-function openCustomerModal() { document.getElementById('customerForm').reset(); openModal('customerModal'); }
-function openEmpModal() { document.getElementById('empForm').reset(); document.getElementById('empPassInput').value = '1234'; document.getElementById('empSalaryInput').value = '5000'; document.getElementById('empLeaveInput').value = '21'; openModal('empModal'); }
-function openPassModal(id, name, p) { document.getElementById('passEmpId').value = id; document.getElementById('passEmpName').value = name; document.getElementById('passNewValue').value = p; openModal('passModal'); }
-function openAdjModal(id, type, title, label) { document.getElementById('empAdjForm').reset(); document.getElementById('adjEmpId').value = id; document.getElementById('adjType').value = type; document.getElementById('empAdjTitle').textContent = title; document.getElementById('adjAmountLabel').textContent = label; openModal('empAdjModal'); }
-function openManualAttModal() { document.getElementById('manualAttForm').reset(); document.getElementById('manualAttDate').value = todayYMD(); openModal('manualAttModal'); }
+function openCustomerModal() { if (!canWriteData()) return; document.getElementById('customerForm').reset(); openModal('customerModal'); }
+function openEmpModal() { if (!canWriteData()) return; document.getElementById('empForm').reset(); document.getElementById('empPassInput').value = '1234'; document.getElementById('empSalaryInput').value = '5000'; document.getElementById('empLeaveInput').value = '21'; openModal('empModal'); }
+function openPassModal(id, name, p) { if (!canWriteData()) return; document.getElementById('passEmpId').value = id; document.getElementById('passEmpName').value = name; document.getElementById('passNewValue').value = p; openModal('passModal'); }
+function openAdjModal(id, type, title, label) { if (!canWriteData()) return; document.getElementById('empAdjForm').reset(); document.getElementById('adjEmpId').value = id; document.getElementById('adjType').value = type; document.getElementById('empAdjTitle').textContent = title; document.getElementById('adjAmountLabel').textContent = label; openModal('empAdjModal'); }
+function openManualAttModal() { if (!canWriteData()) return; document.getElementById('manualAttForm').reset(); document.getElementById('manualAttDate').value = todayYMD(); openModal('manualAttModal'); }
 
 document.addEventListener('DOMContentLoaded', () => {
-  applyLang(localStorage.getItem('office_ui_lang') || 'ar');
+  let savedLang = 'ar';
+  let savedScanUrl = '';
+  let lastB = '';
+  try {
+    savedLang = localStorage.getItem('office_ui_lang') || 'ar';
+    savedScanUrl = localStorage.getItem('office_scan_url') || '';
+    lastB = localStorage.getItem('office_last_backup_time') || '';
+  } catch (e) {}
+
+  applyLang(savedLang);
   checkAdminAuth();
   document.getElementById('attFilterMonth').value = currentYM();
   document.getElementById('closingMonthInput').value = currentYM();
-  document.getElementById('scanUrlInput').value = localStorage.getItem('office_scan_url') || defaultScanUrl();
-  const lastB = localStorage.getItem('office_last_backup_time');
+  document.getElementById('scanUrlInput').value = savedScanUrl || defaultScanUrl();
   if (lastB && document.getElementById('lastBackupTime')) document.getElementById('lastBackupTime').textContent = lastB;
   renderScanQR();
   initRealtimeListeners();
@@ -518,61 +753,118 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('txForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (!canWriteData()) return;
     const editId = document.getElementById('txEditId').value;
+    const oldTx = editId ? transactions.find(x => x.id === editId) : null;
     let provider = document.getElementById('txProviderSelect').value;
     if (provider === '__new__') provider = document.getElementById('customProviderInput').value.trim() || 'أخرى';
     const amount = Number(document.getElementById('txAmountInput').value || 0);
     const rate = Number(document.getElementById('txRateInput').value || 0);
-    const day = todayYMD();
-    const payload = { salesRep: document.getElementById('txSalesSelect').value, type: document.getElementById('txTypeSelect').value, provider, amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: document.getElementById('txStatusSelect').value, date: day, createdAtMs: Date.now() };
-    if (editId) await db.collection('transactions').doc(editId).update(payload);
-    else await db.collection('transactions').add(payload);
+    const day = oldTx?.date || todayYMD();
+    const payload = { salesRep: document.getElementById('txSalesSelect').value, type: document.getElementById('txTypeSelect').value, provider, amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: document.getElementById('txStatusSelect').value, date: day, createdAtMs: oldTx?.createdAtMs || Date.now() };
+    if (editId) {
+      await db.collection('transactions').doc(editId).update(payload);
+      await logAudit('تعديل معاملة', 'المعاملات', oldTx, payload);
+    } else {
+      await db.collection('transactions').add(payload);
+      await logAudit('إضافة معاملة', 'المعاملات', null, payload);
+    }
     closeModal('txModal');
   });
 
   document.getElementById('amanForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (!canWriteData()) return;
     const amount = Number(document.getElementById('amanAmountInput').value || 0);
     const rate = Number(document.getElementById('amanRateInput').value || 0);
     const day = todayYMD();
-    await db.collection('transactions').add({ salesRep: document.getElementById('amanSalesSelect').value, type: 'تمويل أمان', provider: 'Aman', amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: 'تم الصرف', date: day, createdAtMs: Date.now() });
+    const payload = { salesRep: document.getElementById('amanSalesSelect').value, type: 'تمويل أمان', provider: 'Aman', amount, rate, commission: (amount * rate) / 100, payoutDate: plus14Days(day), status: 'تم الصرف', date: day, createdAtMs: Date.now() };
+    await db.collection('transactions').add(payload);
+    await logAudit('إضافة تمويل أمان', 'المعاملات', null, payload);
     closeModal('amanModal');
   });
 
   document.getElementById('customerForm').addEventListener('submit', async e => {
     e.preventDefault();
-    await db.collection('customers').add({ name: document.getElementById('custName').value.trim(), phone: document.getElementById('custPhone').value.trim(), salesRep: document.getElementById('custSalesSelect').value, followUp: document.getElementById('custFollowUp').value, status: document.getElementById('custStatus').value, notes: document.getElementById('custNotes').value.trim(), createdAtMs: Date.now() });
+    if (!canWriteData()) return;
+    const payload = { name: document.getElementById('custName').value.trim(), phone: document.getElementById('custPhone').value.trim(), salesRep: document.getElementById('custSalesSelect').value, followUp: document.getElementById('custFollowUp').value, status: document.getElementById('custStatus').value, notes: document.getElementById('custNotes').value.trim(), createdAtMs: Date.now() };
+    await db.collection('customers').add(payload);
+    await logAudit('إضافة عميل', 'العملاء', null, payload);
     closeModal('customerModal');
   });
 
   document.getElementById('empForm').addEventListener('submit', async e => {
     e.preventDefault();
-    await db.collection('employees').add({ name: document.getElementById('empNameInput').value.trim(), password: document.getElementById('empPassInput').value.trim() || '1234', salary: Number(document.getElementById('empSalaryInput').value || 0), vacationBalance: Number(document.getElementById('empLeaveInput').value || 21), advances: 0, deductions: 0, commissions: 0 });
-    closeModal('empModal');
+    if (!canWriteData()) return;
+    const empName = document.getElementById('empNameInput').value.trim();
+    if (!empName) {
+      alert('يرجى إدخال اسم الموظف أولاً.');
+      return;
+    }
+    const payload = {
+      name: empName,
+      password: document.getElementById('empPassInput').value.trim() || '1234',
+      salary: Number(document.getElementById('empSalaryInput').value || 0),
+      vacationBalance: Number(document.getElementById('empLeaveInput').value || 21),
+      advances: 0,
+      deductions: 0,
+      commissions: 0,
+      boundDeviceId: '',
+      boundDeviceLabel: ''
+    };
+    try {
+      await db.collection('employees').add(payload);
+      await logAudit('إضافة موظف', 'الموظفين', null, payload);
+      closeModal('empModal');
+    } catch (err) {
+      alert('تعذر حفظ الموظف: ' + err.message);
+    }
   });
 
   document.getElementById('passForm').addEventListener('submit', async e => {
     e.preventDefault();
-    await db.collection('employees').doc(document.getElementById('passEmpId').value).update({ password: document.getElementById('passNewValue').value.trim() || '1234' });
+    if (!canWriteData()) return;
+    const id = document.getElementById('passEmpId').value;
+    const emp = employees.find(x => x.id === id);
+    const newPass = document.getElementById('passNewValue').value.trim() || '1234';
+    await db.collection('employees').doc(id).update({ password: newPass });
+    await logAudit('تعديل باسورد موظف', 'الموظفين', `${emp?.name || id}: ${emp?.password || '-'}`, `${emp?.name || id}: ${newPass}`);
     closeModal('passModal');
   });
 
   document.getElementById('empAdjForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (!canWriteData()) return;
     const id = document.getElementById('adjEmpId').value, type = document.getElementById('adjType').value, val = Number(document.getElementById('adjAmountInput').value || 0);
     const emp = employees.find(x => x.id === id);
     if (!emp || val <= 0) return;
-    if (type === 'advance') await db.collection('employees').doc(id).update({ advances: Number(emp.advances || 0) + val });
-    else if (type === 'deduction') await db.collection('employees').doc(id).update({ deductions: Number(emp.deductions || 0) + val });
-    else if (type === 'commission') await db.collection('employees').doc(id).update({ commissions: Number(emp.commissions || 0) + val });
-    else if (type === 'leave') await db.collection('employees').doc(id).update({ vacationBalance: Number(emp.vacationBalance ?? 21) - val });
+    if (type === 'advance') {
+      const oldV = Number(emp.advances || 0);
+      await db.collection('employees').doc(id).update({ advances: oldV + val });
+      await logAudit('تسجيل سلفة', 'الموظفين', `${emp.name}: ${oldV}`, `${emp.name}: ${oldV + val}`);
+    } else if (type === 'deduction') {
+      const oldV = Number(emp.deductions || 0);
+      await db.collection('employees').doc(id).update({ deductions: oldV + val });
+      await logAudit('تسجيل خصم', 'الموظفين', `${emp.name}: ${oldV}`, `${emp.name}: ${oldV + val}`);
+    } else if (type === 'commission') {
+      const oldV = Number(emp.commissions || 0);
+      await db.collection('employees').doc(id).update({ commissions: oldV + val });
+      await logAudit('إضافة عمولة يدوية', 'الموظفين', `${emp.name}: ${oldV}`, `${emp.name}: ${oldV + val}`);
+    } else if (type === 'leave') {
+      const oldV = Number(emp.vacationBalance ?? 21);
+      await db.collection('employees').doc(id).update({ vacationBalance: oldV - val });
+      await logAudit('خصم إجازة', 'الموظفين', `${emp.name}: ${oldV}`, `${emp.name}: ${oldV - val}`);
+    }
     closeModal('empAdjModal');
   });
 
   document.getElementById('manualAttForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (!canWriteData()) return;
     const empName = document.getElementById('manualAttEmp').value, emp = employees.find(x => x.name === empName);
     const date = document.getElementById('manualAttDate').value || todayYMD(), checkIn = document.getElementById('manualAttIn').value || '-', checkOut = document.getElementById('manualAttOut').value || '-';
+    const docId = `${date}_${emp ? emp.id : empName}`;
+    const oldAtt = attendance.find(x => x.id === docId) || null;
     let lateMinutes = 0, lateDeduction = 0;
     if (checkIn !== '-') {
       const [sh, sm] = String(shiftSettings.start || '12:00').split(':').map(Number);
@@ -583,7 +875,16 @@ document.addEventListener('DOMContentLoaded', () => {
         lateDeduction = shiftSettings.mode === 'minute' ? Number(shiftSettings.amount || 0) * over : Number(shiftSettings.amount || 0);
       }
     }
-    await db.collection('attendance').doc(`${date}_${emp ? emp.id : empName}`).set({ empId: emp ? emp.id : '', empName, date, checkIn, checkInDisplay: checkIn, checkOut, checkOutDisplay: checkOut, lateMinutes, lateDeduction, isLate: lateMinutes > 0 }, { merge: true });
+    const existingAnomalies = Array.isArray(oldAtt?.anomalies) ? oldAtt.anomalies : [];
+    const anomalies = [...new Set([...existingAnomalies, 'وقت اتعدل يدويًا'])];
+    const payload = {
+      empId: emp ? emp.id : '', empName, date, checkIn, checkInDisplay: checkIn,
+      checkOut, checkOutDisplay: checkOut, lateMinutes, lateDeduction,
+      isLate: lateMinutes > 0, manualEdit: true, anomalies,
+      scanCount: Number(oldAtt?.scanCount || 0) + 1
+    };
+    await db.collection('attendance').doc(docId).set(payload, { merge: true });
+    await logAudit('تسجيل/تعديل حضور يدوي', 'الحضور', oldAtt, payload);
     closeModal('manualAttModal');
   });
 });
