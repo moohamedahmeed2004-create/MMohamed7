@@ -1,18 +1,19 @@
 const DEFAULT_PROVIDERS = ['Tru', 'ValU', 'Forsa', 'Blnk', 'Aman', 'Souhoola', 'Contact', 'Halan'];
 let employees = [], transactions = [], customers = [], attendance = [], closings = [], deviceAlerts = [], auditLogs = [];
 let shiftSettings = { start: '12:00', grace: 30, mode: 'fixed', amount: 50, geoEnabled: false, officeLat: '', officeLng: '', geoRadius: 150 };
+let selectedArchiveMonth = '';
 
 const LANG_TEXT = {
   ar: {
     brand: 'Office Desk', navDash: 'الرئيسية والعمليات', navEmp: 'الموظفين والرواتب',
-    navAtt: 'الحضور والـ QR والتقفيل', navScan: 'فتح شاشة السكان', navLogout: 'تسجيل الخروج',
+    navAtt: 'الحضور والـ QR والتقفيل', navArchive: 'تقفيلات الشهور', navScan: 'فتح شاشة السكان', navLogout: 'تسجيل الخروج',
     pageTitle: 'لوحة التحكم المالية والعمليات', pageSub: 'متابعة العمليات والعمولات وقبض التاجر والنسخة الاحتياطية',
     btnBackup: 'نسخة احتياطية', btnAddTx: 'إضافة سحبة / أبليكشن', btnAman: 'تمويل أمان',
     btnCalc: 'حاسبة الأقساط', btnAddCust: 'إضافة عميل', toggleLabel: 'EN'
   },
   en: {
     brand: 'Office Desk', navDash: 'Dashboard & Deals', navEmp: 'Employees & Payroll',
-    navAtt: 'Attendance, QR & Closing', navScan: 'Open Scan Kiosk', navLogout: 'Logout',
+    navAtt: 'Attendance, QR & Closing', navArchive: 'Monthly Closings', navScan: 'Open Scan Kiosk', navLogout: 'Logout',
     pageTitle: 'Financial Control & Operations', pageSub: 'Live deals, commissions, merchant payouts & auto backup',
     btnBackup: 'Auto Backup', btnAddTx: 'Add Deal / App', btnAman: 'Aman Finance',
     btnCalc: 'Installment Calc', btnAddCust: 'Add Client', toggleLabel: 'عربي'
@@ -185,6 +186,7 @@ function renderAllTables() {
   renderEmployeesTable();
   renderAttendanceTable();
   renderClosingsTable();
+  renderClosedMonthsArchive();
   renderAuditLogTable();
   renderSalesSidebar();
 }
@@ -194,9 +196,32 @@ function switchTab(tabId, linkEl) {
   document.getElementById(tabId)?.classList.add('active');
   document.querySelectorAll('.sidebar-nav a').forEach(a => a.classList.remove('active'));
   if (linkEl) linkEl.classList.add('active');
+  if (tabId === 'tab-months-archive') renderClosedMonthsArchive();
 }
 function openModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'flex'; }
 function closeModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
+
+function getBackupReminderInfo() {
+  let lastDownloadMs = 0;
+  let lastDownloadText = 'لم يتم تنزيل ملف خارجي بعد';
+  try {
+    lastDownloadMs = Number(localStorage.getItem('office_last_download_backup_ms') || 0);
+    lastDownloadText = localStorage.getItem('office_last_download_backup_text') || 'لم يتم تنزيل ملف خارجي بعد';
+  } catch (e) {}
+
+  if (!lastDownloadMs) {
+    return { overdue: true, daysSince: null, lastDownloadText, message: 'لم تقم بتنزيل نسخة احتياطية خارجية (JSON) على جهازك بعد.' };
+  }
+  const daysSince = Math.floor((Date.now() - lastDownloadMs) / 86400000);
+  return {
+    overdue: daysSince >= 7,
+    daysSince,
+    lastDownloadText,
+    message: daysSince >= 7
+      ? `مرّ ${daysSince} يوم على آخر نسخة احتياطية خارجية (${lastDownloadText}). يُنصح بتنزيل نسخة الآن.`
+      : `آخر نسخة احتياطية خارجية منذ ${daysSince} يوم (${lastDownloadText}).`
+  };
+}
 
 function buildSnapshotObject() {
   return { savedAt: new Date().toLocaleString('ar-EG'), employees, transactions, customers, attendance, closings, shiftSettings };
@@ -215,14 +240,28 @@ function runAutoBackupNow() {
 function openBackupModal() {
   if (!canWriteData()) return;
   runAutoBackupNow();
+  const rem = getBackupReminderInfo();
+  const box = document.getElementById('backupReminderBanner');
+  if (box) {
+    box.style.display = rem.overdue ? 'block' : 'none';
+    box.textContent = rem.message;
+  }
+  const dlLbl = document.getElementById('lastDownloadBackupTime');
+  if (dlLbl) dlLbl.textContent = rem.lastDownloadText;
   openModal('backupModal');
 }
 function downloadBackupJson() {
+  const nowStr = new Date().toLocaleString('ar-EG');
+  try {
+    localStorage.setItem('office_last_download_backup_ms', String(Date.now()));
+    localStorage.setItem('office_last_download_backup_text', nowStr);
+  } catch (e) {}
   const blob = new Blob([JSON.stringify(buildSnapshotObject(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `office_backup_${todayYMD()}.json`;
   a.click();
+  updateBellAlerts();
 }
 async function restoreBackupJson(ev) {
   if (!canWriteData()) return;
@@ -309,14 +348,22 @@ function updateBellAlerts() {
   const missingToday = employees.filter(e => !checkedInNames.has(e.name));
   const anomalyToday = todayLogs.filter(a => getRowAnomalies(a, day).length > 0);
   const deviceAttemptsToday = deviceAlerts.filter(d => d.date === day);
+  const backupRem = getBackupReminderInfo();
 
-  const totalAlerts = lateToday.length + missingToday.length + anomalyToday.length + deviceAttemptsToday.length;
+  const totalAlerts = lateToday.length + missingToday.length + anomalyToday.length + deviceAttemptsToday.length + (backupRem.overdue ? 1 : 0);
   const badge = document.getElementById('bellCount');
   if (badge) badge.textContent = String(totalAlerts);
 
   const box = document.getElementById('alertsContent');
   if (!box) return;
   box.innerHTML = `
+    <div style="margin-bottom:14px;padding:10px;border-radius:8px;border:1px solid var(--border-subtle);background:rgba(255,255,255,0.02);">
+      <h4 style="color:${backupRem.overdue ? '#f59e0b' : 'var(--emerald)'};margin-bottom:6px;">تذكير النسخة الاحتياطية الخارجية</h4>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span>${esc(backupRem.message)}</span>
+        ${isViewerRole() ? '' : `<button class="btn-action" onclick="downloadBackupJson()">تنزيل JSON الآن</button>`}
+      </div>
+    </div>
     <div style="margin-bottom:14px;">
       <h4 style="color:#f87171;margin-bottom:6px;">متأخرون اليوم (${lateToday.length})</h4>
       ${lateToday.length ? lateToday.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);">• <b>${esc(x.empName)}</b> — تأخير ${Number(x.lateMinutes || 0)} دقيقة (خصم ${Number(x.lateDeduction || 0)} ج.م)</div>`).join('') : '<div style="color:var(--text-secondary)">لا يوجد متأخرون اليوم</div>'}
@@ -428,6 +475,7 @@ function initRealtimeListeners() {
     populateEmployeeDropdowns();
     renderSalesSidebar();
     renderEmployeesTable();
+    if (selectedArchiveMonth) openMonthArchiveDetails(selectedArchiveMonth);
     updateBellAlerts();
     runAutoBackupNow();
   });
@@ -438,6 +486,7 @@ function initRealtimeListeners() {
     renderTransactionsTable();
     renderSalesSidebar();
     renderEmployeesTable();
+    if (selectedArchiveMonth) openMonthArchiveDetails(selectedArchiveMonth);
     runAutoBackupNow();
   });
 
@@ -459,6 +508,8 @@ function initRealtimeListeners() {
   db.collection('closings').onSnapshot(snap => {
     closings = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.month || '').localeCompare(String(a.month || '')));
     renderClosingsTable();
+    renderClosedMonthsArchive();
+    if (selectedArchiveMonth) openMonthArchiveDetails(selectedArchiveMonth);
   });
 
   db.collection('device_alerts').onSnapshot(snap => {
@@ -683,6 +734,49 @@ function renderAttendanceTable() {
   }).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--text-secondary)">لا توجد سجلات حضور</td></tr>';
 }
 
+function printPayslipForClosing(closingId) {
+  const c = closings.find(x => x.id === closingId);
+  if (!c) return;
+  const monthTx = transactions.filter(t => t.salesRep === c.empName && t.status !== 'مرفوض' && String(t.date || '').startsWith(c.month));
+  const totalWithdrawn = monthTx.reduce((s, t) => s + Number(t.amount || 0), 0);
+  const txRowsHtml = monthTx.length
+    ? monthTx.map(t => `<tr><td>${esc(t.date || '-')}</td><td>${esc(t.type || '-')}</td><td>${esc(t.provider || '-')}</td><td>${Number(t.amount || 0).toLocaleString('en-US')} ج.م</td><td>${Number(t.commission || 0).toLocaleString('en-US')} ج.م</td></tr>`).join('')
+    : '<tr><td colspan="5" style="text-align:center;">لا توجد عمليات مسجلة في هذا الشهر</td></tr>';
+
+  const w = window.open('', '_blank', 'width=760,height=820');
+  w.document.write(`
+    <html dir="rtl"><head><title>كشف مرتب - ${esc(c.empName)}</title>
+    <style>
+      body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111;}
+      h2{margin:0 0 6px;} .sub{color:#555;margin-bottom:18px;}
+      table{width:100%;border-collapse:collapse;margin-top:12px;margin-bottom:18px;}
+      th,td{border:1px solid #ccc;padding:8px;text-align:right;font-size:13px;}
+      th{background:#f3f4f6;}
+      .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+      .box{border:1px solid #ddd;padding:10px;border-radius:6px;}
+      .net{font-size:16px;font-weight:bold;color:#047857;}
+    </style></head><body>
+      <h2>كشف مرتب وتقفيل شهري</h2>
+      <div class="sub">الموظف: <b>${esc(c.empName)}</b> | الشهر: <b>${esc(c.month)}</b></div>
+      <div class="grid">
+        <div class="box">الأساسي: <b>${Number(c.baseSalary || 0).toLocaleString('en-US')} ج.م</b></div>
+        <div class="box">العمولات: <b>${Number(c.commissions || 0).toLocaleString('en-US')} ج.م</b></div>
+        <div class="box">الخصومات والسلف: <b>${Number(c.totalDeductions || 0).toLocaleString('en-US')} ج.م</b></div>
+        <div class="box">إجمالي المسحوب في الشهر: <b>${totalWithdrawn.toLocaleString('en-US')} ج.م</b></div>
+        <div class="box">عدد العمليات: <b>${monthTx.length}</b></div>
+        <div class="box net">صافي القبض: ${Number(c.netPayable || 0).toLocaleString('en-US')} ج.م</div>
+      </div>
+      <div><b>ملاحظات:</b> ${esc(c.notes || '-')}</div>
+      <table>
+        <thead><tr><th>التاريخ</th><th>النوع</th><th>المزود</th><th>المبلغ</th><th>العمولة</th></tr></thead>
+        <tbody>${txRowsHtml}</tbody>
+      </table>
+      <script>window.onload=()=>window.print();<\/script>
+    </body></html>
+  `);
+  w.document.close();
+}
+
 async function closeEmployeeMonth(e) {
   e.preventDefault();
   if (!canWriteData()) return;
@@ -715,9 +809,123 @@ function renderClosingsTable() {
       <td>${Number(c.totalDeductions || 0).toLocaleString('en-US')} ج.م</td>
       <td style="color:var(--emerald);font-weight:800;">${Number(c.netPayable || 0).toLocaleString('en-US')} ج.م</td>
       <td>${esc(c.notes || '-')}</td>
-      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}</td>
+      <td>
+        <button class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')" title="طباعة كشف المرتب"><i class="fas fa-print"></i> طباعة</button>
+        ${viewer ? '' : `<button class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}
+      </td>
     </tr>
   `).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-secondary)">لا توجد تقفيلات</td></tr>';
+}
+
+function renderClosedMonthsArchive() {
+  const listEl = document.getElementById('closedMonthsList');
+  if (!listEl) return;
+  const monthsMap = new Map();
+  closings.forEach(c => {
+    const m = String(c.month || '').trim();
+    if (!m) return;
+    if (!monthsMap.has(m)) {
+      monthsMap.set(m, { month: m, count: 0, totalNet: 0, totalDed: 0 });
+    }
+    const item = monthsMap.get(m);
+    item.count += 1;
+    item.totalNet += Number(c.netPayable || 0);
+    item.totalDed += Number(c.totalDeductions || 0);
+  });
+
+  const months = Array.from(monthsMap.values()).sort((a, b) => b.month.localeCompare(a.month));
+  if (!months.length) {
+    listEl.innerHTML = '<div style="color:var(--text-secondary)">لا توجد شهور متقفلة بعد. أضف تقفيلاً من تبويب الحضور والـ QR والتقفيل ليظهر هنا.</div>';
+    return;
+  }
+
+  listEl.innerHTML = months.map(m => {
+    const active = selectedArchiveMonth === m.month;
+    return `
+      <div onclick="openMonthArchiveDetails('${esc(m.month)}')" style="cursor:pointer;padding:14px;border-radius:10px;border:1px solid ${active ? 'var(--gold)' : 'var(--border-subtle)'};background:${active ? 'rgba(212,175,55,0.08)' : 'rgba(255,255,255,0.02)'};">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <b style="font-size:16px;color:var(--gold-bright);">${esc(m.month)}</b>
+          <span class="badge-ok">${m.count} موظف</span>
+        </div>
+        <div style="font-size:13px;color:var(--emerald);font-weight:700;">إجمالي القبض: ${m.totalNet.toLocaleString('en-US')} ج.م</div>
+        <div style="font-size:12px;color:#f87171;margin-top:2px;">إجمالي الخصم/السلف: ${m.totalDed.toLocaleString('en-US')} ج.م</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function closeMonthArchiveDetails() {
+  selectedArchiveMonth = '';
+  const box = document.getElementById('monthArchiveDetails');
+  if (box) box.style.display = 'none';
+  renderClosedMonthsArchive();
+}
+
+function openMonthArchiveDetails(month) {
+  selectedArchiveMonth = month;
+  renderClosedMonthsArchive();
+  const box = document.getElementById('monthArchiveDetails');
+  const titleEl = document.getElementById('selectedArchiveMonthTitle');
+  const container = document.getElementById('monthArchiveEmployeesContainer');
+  if (!box || !titleEl || !container) return;
+
+  box.style.display = 'block';
+  titleEl.textContent = `تفاصيل شهر ${month}`;
+
+  const monthClosings = closings.filter(c => String(c.month || '').trim() === month);
+  if (!monthClosings.length) {
+    container.innerHTML = '<div style="color:var(--text-secondary)">لا توجد بيانات تقفيل لهذا الشهر.</div>';
+    return;
+  }
+
+  container.innerHTML = monthClosings.map(c => {
+    const empTx = transactions.filter(t => t.salesRep === c.empName && t.status !== 'مرفوض' && String(t.date || '').startsWith(month));
+    const withdrawnSum = empTx.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const txItemsHtml = empTx.length
+      ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;">
+          <thead>
+            <tr>
+              <th style="padding:6px;border-bottom:1px solid var(--border-subtle);text-align:right;">التاريخ</th>
+              <th style="padding:6px;border-bottom:1px solid var(--border-subtle);text-align:right;">النوع</th>
+              <th style="padding:6px;border-bottom:1px solid var(--border-subtle);text-align:right;">المزود</th>
+              <th style="padding:6px;border-bottom:1px solid var(--border-subtle);text-align:right;">المبلغ المسحوب</th>
+              <th style="padding:6px;border-bottom:1px solid var(--border-subtle);text-align:right;">العمولة</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${empTx.map(t => `
+              <tr>
+                <td style="padding:6px;border-bottom:1px solid var(--border-subtle);">${esc(t.date || '-')}</td>
+                <td style="padding:6px;border-bottom:1px solid var(--border-subtle);">${esc(t.type || '-')}</td>
+                <td style="padding:6px;border-bottom:1px solid var(--border-subtle);">${esc(t.provider || '-')}</td>
+                <td style="padding:6px;border-bottom:1px solid var(--border-subtle);">${Number(t.amount || 0).toLocaleString('en-US')} ج.م</td>
+                <td style="padding:6px;border-bottom:1px solid var(--border-subtle);color:var(--gold-bright);">${Number(t.commission || 0).toLocaleString('en-US')} ج.م</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`
+      : '<div style="color:var(--text-secondary);font-size:13px;margin-top:6px;">لا توجد عمليات مسجلة لهذا الموظف في هذا الشهر.</div>';
+
+    return `
+      <div style="border:1px solid var(--border-subtle);border-radius:10px;padding:14px;margin-bottom:14px;background:rgba(255,255,255,0.015);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div>
+            <b style="font-size:16px;">${esc(c.empName)}</b>
+            <span style="color:var(--text-secondary);font-size:13px;margin-right:8px;">(${empTx.length} عملية — إجمالي مسحوب: <b style="color:var(--gold-bright)">${withdrawnSum.toLocaleString('en-US')} ج.م</b>)</span>
+          </div>
+          <button class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')"><i class="fas fa-print"></i> طباعة كشف المرتب</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin-bottom:8px;">
+          <span>الأساسي: <b>${Number(c.baseSalary || 0).toLocaleString('en-US')} ج.م</b></span>
+          <span>العمولات: <b style="color:var(--gold-bright)">${Number(c.commissions || 0).toLocaleString('en-US')} ج.م</b></span>
+          <span>الخصم والسلف: <b style="color:#f87171">${Number(c.totalDeductions || 0).toLocaleString('en-US')} ج.م</b></span>
+          <span>القبض الصافي: <b style="color:var(--emerald)">${Number(c.netPayable || 0).toLocaleString('en-US')} ج.م</b></span>
+          <span>ملاحظات: <b>${esc(c.notes || '-')}</b></span>
+        </div>
+        ${txItemsHtml}
+      </div>
+    `;
+  }).join('');
 }
 
 function renderAuditLogTable() {
