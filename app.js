@@ -340,7 +340,7 @@ function updateBellAlerts() {
       <h4 style="color:${backupRem.overdue ? '#f59e0b' : 'var(--emerald)'};margin-bottom:6px;">تذكير النسخة الاحتياطية الخارجية</h4>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>${esc(backupRem.message)}</span>
-        ${viewer ? '' : '<button class="btn-action" onclick="downloadBackupJson()">تنزيل JSON الآن</button>'}
+        ${viewer ? '' : '<button type="button" class="btn-action" onclick="downloadBackupJson()">تنزيل JSON الآن</button>'}
       </div>
     </div>
     <div style="margin-bottom:14px;">
@@ -349,7 +349,7 @@ function updateBellAlerts() {
     </div>
     <div style="margin-bottom:14px;">
       <h4 style="color:var(--gold-bright);margin-bottom:6px;">لم يسجلوا حضور اليوم (${missingToday.length})</h4>
-      ${missingToday.length ? missingToday.map(e => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;"><span>• <b>${esc(e.name)}</b></span>${viewer ? '' : `<button class="btn-action" onclick="quickMarkLeave('${esc(e.id)}')">تسجيل إجازة</button>`}</div>`).join('') : '<div style="color:var(--text-secondary)">الجميع سجل حضور اليوم</div>'}
+      ${missingToday.length ? missingToday.map(e => `<div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;"><span>• <b>${esc(e.name)}</b></span>${viewer ? '' : `<button type="button" class="btn-action" onclick="quickMarkLeave('${esc(e.id)}')">تسجيل إجازة</button>`}</div>`).join('') : '<div style="color:var(--text-secondary)">الجميع سجل حضور اليوم</div>'}
     </div>
     <div style="margin-bottom:14px;">
       <h4 style="color:#fb923c;margin-bottom:6px;">حالات غريبة اليوم (${anomalyToday.length})</h4>
@@ -566,8 +566,8 @@ function renderTransactionsTable() {
       <td style="color:var(--gold-bright);font-weight:700;">${Number(tx.commission || 0).toLocaleString('en-US')} ج.م</td>
       <td>${esc(tx.payoutDate || plus14Days(tx.date))}</td><td>${esc(tx.status || 'تم الصرف')}</td><td>${esc(tx.date || '-')}</td>
       <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `
-        <button class="btn-icon btn-edit" onclick="openTxModal('${esc(tx.id)}')"><i class="fas fa-edit"></i></button>
-        <button class="btn-icon btn-delete" onclick="deleteDocById('transactions','${esc(tx.id)}')"><i class="fas fa-trash"></i></button>
+        <button type="button" class="btn-icon btn-edit" onclick="openTxModal('${esc(tx.id)}')"><i class="fas fa-edit"></i></button>
+        <button type="button" class="btn-icon btn-delete" onclick="deleteDocById('transactions','${esc(tx.id)}')"><i class="fas fa-trash"></i></button>
       `}</td>
     </tr>
   `).join('');
@@ -581,7 +581,7 @@ function renderCustomersTable() {
     <tr>
       <td><b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.salesRep || '-')}</td>
       <td>${esc(c.followUp || '-')}</td><td>${esc(c.status || '-')}</td><td>${esc(c.notes || '-')}</td>
-      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('customers','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}</td>
+      <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button type="button" class="btn-icon btn-delete" onclick="deleteDocById('customers','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}</td>
     </tr>
   `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary)">لا يوجد عملاء</td></tr>';
 }
@@ -596,8 +596,8 @@ function renderEmployeesTable() {
     return `
       <tr>
         <td><b>${esc(emp.name)}</b></td>
-        <td>${devText} ${!viewer && emp.boundDeviceId ? `<button class="btn-action" onclick="resetEmployeeDevice('${esc(emp.id)}')">تصفير الجهاز</button>` : ''}</td>
-        <td>${viewer ? '••••' : `<span style="font-family:monospace;color:var(--gold-bright);margin-left:6px;">${esc(emp.password || '1234')}</span><button class="btn-action" onclick="openPassModal('${esc(emp.id)}','${esc(emp.name)}','${esc(emp.password || '1234')}')">تعديل</button>`}</td>
+        <td>${devText} ${!viewer && emp.boundDeviceId ? `<button type="button" class="btn-action" onclick="resetEmployeeDevice('${esc(emp.id)}')">تصفير الجهاز</button>` : ''}</td>
+        <td>${viewer ? '••••' : `<span style="font-family:monospace;color:var(--gold-bright);margin-left:6px;">${esc(emp.password || '1234')}</span><button type="button" class="btn-action" onclick="openPassModal('${esc(emp.id)}','${esc(emp.name)}','${esc(emp.password || '1234')}')">تعديل</button>`}</td>
         <td>${Number(emp.salary || 0).toLocaleString('en-US')} ج.م</td>
         <td>${Number(emp.vacationBalance ?? 21)} يوم</td>
         <td>${Number(emp.advances || 0).toLocaleString('en-US')} ج.م</td>
@@ -606,11 +606,11 @@ function renderEmployeesTable() {
         <td style="color:var(--gold-bright);">${s.totalComm.toLocaleString('en-US')} ج.م</td>
         <td style="color:var(--emerald);font-weight:800;">${s.netPayable.toLocaleString('en-US')} ج.م</td>
         <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `
-          <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','advance','تسجيل سلفة','مبلغ السلفة')">+ سلفة</button>
-          <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','deduction','تسجيل خصم','مبلغ الخصم')">- خصم</button>
-          <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','commission','عمولة يدوية','مبلغ العمولة')">+ عمولة</button>
-          <button class="btn-action" onclick="openAdjModal('${esc(emp.id)}','leave','خصم إجازة','عدد الأيام')">إجازة</button>
-          <button class="btn-icon btn-delete" onclick="deleteDocById('employees','${esc(emp.id)}')"><i class="fas fa-trash"></i></button>
+          <button type="button" class="btn-action" onclick="openAdjModal('${esc(emp.id)}','advance','تسجيل سلفة','مبلغ السلفة')">+ سلفة</button>
+          <button type="button" class="btn-action" onclick="openAdjModal('${esc(emp.id)}','deduction','تسجيل خصم','مبلغ الخصم')">- خصم</button>
+          <button type="button" class="btn-action" onclick="openAdjModal('${esc(emp.id)}','commission','عمولة يدوية','مبلغ العمولة')">+ عمولة</button>
+          <button type="button" class="btn-action" onclick="openAdjModal('${esc(emp.id)}','leave','خصم إجازة','عدد الأيام')">إجازة</button>
+          <button type="button" class="btn-icon btn-delete" onclick="deleteDocById('employees','${esc(emp.id)}')"><i class="fas fa-trash"></i></button>
         `}</td>
       </tr>
     `;
@@ -685,7 +685,7 @@ function renderAttendanceTable() {
         <td>${a.isLate ? '<span class="badge-late">متأخر</span>' : '<span class="badge-ok">في الموعد</span>'}</td>
         <td><b>${scans}</b></td>
         <td>${alertCell}</td>
-        <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button class="btn-icon btn-delete" onclick="deleteDocById('attendance','${esc(a.id)}')"><i class="fas fa-trash"></i></button>`}</td>
+        <td>${viewer ? '<span style="color:var(--text-secondary)">عرض فقط</span>' : `<button type="button" class="btn-icon btn-delete" onclick="deleteDocById('attendance','${esc(a.id)}')"><i class="fas fa-trash"></i></button>`}</td>
       </tr>
     `;
   }).join('') : '<tr><td colspan="10" style="text-align:center;color:var(--text-secondary)">لا توجد سجلات حضور</td></tr>';
@@ -735,8 +735,8 @@ function renderClosingsTable() {
       <td style="color:var(--emerald);font-weight:800;">${Number(c.netPayable || 0).toLocaleString('en-US')} ج.م</td>
       <td>${esc(c.notes || '-')}</td>
       <td>
-        <button class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')" title="طباعة كشف المرتب"><i class="fas fa-print"></i> طباعة</button>
-        ${viewer ? '' : `<button class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}
+        <button type="button" class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')" title="طباعة كشف المرتب"><i class="fas fa-print"></i> طباعة</button>
+        ${viewer ? '' : `<button type="button" class="btn-icon btn-delete" onclick="deleteDocById('closings','${esc(c.id)}')"><i class="fas fa-trash"></i></button>`}
       </td>
     </tr>
   `).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-secondary)">لا توجد تقفيلات</td></tr>';
@@ -796,7 +796,7 @@ function openMonthArchiveDetails(month) {
     <div style="border:1px solid var(--border-subtle);border-radius:10px;padding:14px;margin-bottom:14px;background:rgba(255,255,255,0.015);">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
         <b>${esc(c.empName)}</b>
-        <button class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')"><i class="fas fa-print"></i> طباعة كشف المرتب</button>
+        <button type="button" class="btn-action" onclick="printPayslipForClosing('${esc(c.id)}')"><i class="fas fa-print"></i> طباعة كشف المرتب</button>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;">
         <span>الأساسي: <b>${Number(c.baseSalary || 0).toLocaleString('en-US')} ج.م</b></span>
@@ -823,7 +823,6 @@ function renderAuditLogTable() {
   `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-secondary)">لا توجد عمليات مسجلة بعد</td></tr>';
 }
 
-/* ===== قسم أرقام لم ترد (واتساب) ===== */
 function normalizeEgPhone(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
