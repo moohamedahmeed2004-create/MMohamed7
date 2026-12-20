@@ -868,11 +868,17 @@ async function addNoReplyNumbers() {
 function buildWaLink(phone) {
   const msg = (document.getElementById('noReplyTemplateInput')?.value || localStorage.getItem('office_noreply_template') || '').trim();
   const cleanPhone = normalizeEgPhone(phone);
-  return `https://wa.me/${encodeURIComponent(cleanPhone)}?text=${encodeURIComponent(msg)}`;
+  return `whatsapp://send?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(msg)}`;
 }
 
 async function sendNoReplyWa(id, phone) {
-  window.open(buildWaLink(phone), '_blank', 'noopener');
+  const link = buildWaLink(phone);
+  const anchor = document.createElement('a');
+  anchor.href = link;
+  anchor.rel = 'noopener';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
   if (!isViewerRole() && id) {
     await db.collection('no_reply_leads').doc(id).update({ status: 'تم الفتح' });
   }
